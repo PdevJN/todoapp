@@ -67,6 +67,21 @@ def is_workday(day: date, overrides: Mapping[date, bool], holidays: Mapping[date
     return day.weekday() < 5 and day not in holidays
 
 
+MAX_WORKDAY_SEARCH_DAYS = 366
+
+
+def next_workday(
+    start: date, step: int, overrides: Mapping[date, bool], holidays: Mapping[date, str]
+) -> date | None:
+    """`start`の翌日(`step`が正)または前日(負)から1日ずつ進み、最初の稼働日を返す。1年以内に無ければ`None`。"""
+    direction = 1 if step > 0 else -1
+    for offset in range(1, MAX_WORKDAY_SEARCH_DAYS + 1):
+        day = start + timedelta(days=direction * offset)
+        if is_workday(day, overrides, holidays):
+            return day
+    return None
+
+
 def validate_period(start: date, end: date) -> str | None:
     """期間の問題を警告文言で返す。問題が無ければ`None`。"""
     if start > end:

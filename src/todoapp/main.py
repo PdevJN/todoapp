@@ -293,6 +293,7 @@ def build_app_ui(
         get_standard_work_hours=lambda: config.standard_work_hours,
         get_suspend_detection=lambda: config.suspend_detection,
         get_over_estimate_sound=lambda: config.over_estimate_sound,
+        next_workday=lambda day, step: service.next_workday(day, step, holidays),
     )
     list_view = ListView(service, state, refresh_all=refresh_all)
     edit_dialog = EditDialog(service, refresh_all=refresh_all, get_standard_work_hours=lambda: config.standard_work_hours)
@@ -317,7 +318,12 @@ def build_app_ui(
         _on_settings_save,
     )
     record_timeline_dialog = RecordTimelineDialog(service, refresh_all=refresh_all)
-    log_view = LogView(service, state, open_timeline_edit=record_timeline_dialog.open_for)
+    log_view = LogView(
+        service,
+        state,
+        open_timeline_edit=record_timeline_dialog.open_for,
+        next_workday=lambda day, step: service.next_workday(day, step, holidays),
+    )
     record_edit_dialog = RecordEditDialog(service, refresh_all=refresh_all)
     manual_record_dialog = ManualRecordDialog(
         service, refresh_all=refresh_all, get_nearby_task_minutes=lambda: config.nearby_task_minutes
@@ -407,6 +413,8 @@ def build_app_ui(
         open_link_templates=link_template_dialog.open,
         shift_view_date=main_view.shift_view_date,
         shift_log_date=log_view.shift_view_date,
+        step_view_workday=main_view.step_view_workday,
+        step_log_workday=log_view.step_view_workday,
         toggle_done_selected_items=toggle_done_selected_items,
         skip_selected_items=skip_selected_items,
         carry_over_selected_items=carry_over_selected_items,

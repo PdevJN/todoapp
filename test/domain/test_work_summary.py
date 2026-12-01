@@ -11,6 +11,7 @@ from todoapp.domain.work_summary import (
     is_workday,
     month_bounds,
     monthly_breakdown,
+    next_workday,
     overtime_exceeds_target,
     recent_complete_months,
     recent_months_stats,
@@ -249,3 +250,30 @@ def test_recent_months_stats_without_negative_has_no_flag() -> None:
     assert stats is not None
     assert not stats.has_negative
     assert stats.average_overtime_seconds == pytest.approx(stats.raw_average_overtime_seconds)
+
+
+# --- 前後の稼働日 -------------------------------------------------------------------------
+
+
+def test_next_workday_skips_the_weekend_in_both_directions() -> None:
+    friday = MON - timedelta(days=3)
+
+    assert next_workday(friday, 1, {}, {}) == MON
+    assert next_workday(MON, -1, {}, {}) == friday
+    assert next_workday(MON, 1, {}, {}) == MON + timedelta(days=1)
+
+
+def test_next_workday_skips_holidays_and_off_days_but_uses_on_overrides() -> None:
+    holidays = {MON + timedelta(days=1): "祝日"}
+    overrides = {MON + timedelta(days=2): False, MON + timedelta(days=5): True}  # 水を休み、土を稼働日にする
+
+    assert next_workday(MON, 1, overrides, holidays) == MON + timedelta(days=3)  # 火(祝)・水(休み)を飛ばして木
+    assert next_workday(MON + timedelta(days=3), 1, overrides, holidays) == MON + timedelta(days=4)  # 金
+    assert next_workday(MON + timedelta(days=4), 1, overrides, holidays) == MON + timedelta(days=5)  # 稼働日にした土
+
+
+def test_next_workday_returns_none_when_no_workday_within_a_year() -> None:
+    overrides = {MON + timedelta(days=offset): False for offset in range(-400, 400)}
+
+    assert next_workday(MON, 1, overrides, {}) is None
+    assert next_workday(MON, -1, overrides, {}) is None

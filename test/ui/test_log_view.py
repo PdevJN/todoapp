@@ -474,6 +474,10 @@ async def test_category_mode_truncates_long_category_name_and_shows_full_name_in
 # --- 過去の履歴の表示 -----------------------------------------------------------------------
 
 
+# `◀`/`▶`は稼働日へ移動する。実行する曜日に関わらず前日・翌日へ動くよう、前後の日を稼働日にしておく
+_WORKDAYS_AROUND_TODAY = {TODAY - timedelta(days=1): True, TODAY + timedelta(days=1): True}
+
+
 def _yesterday_at(hour: int, minute: int = 0) -> datetime:
     return datetime.combine(TODAY - timedelta(days=1), time(hour, minute))
 
@@ -500,6 +504,7 @@ async def test_log_prev_day_shows_that_days_records_only(app_user: User, app_env
     app_env.seed(
         items=[today_item, past_item],
         records=[make_record(today_item, _at(9), _at(10)), make_record(past_item, _yesterday_at(13), _yesterday_at(14))],
+        workday_overrides=_WORKDAYS_AROUND_TODAY,
     )
     await _open_log(app_user)
     await shows(app_user, "今日の作業")
@@ -512,6 +517,7 @@ async def test_log_prev_day_shows_that_days_records_only(app_user: User, app_env
 
 
 async def test_log_past_day_without_records_shows_placeholder(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(workday_overrides=_WORKDAYS_AROUND_TODAY)
     await _open_log(app_user)
 
     _click_marker(app_user, "log-prev-day")
@@ -520,6 +526,7 @@ async def test_log_past_day_without_records_shows_placeholder(app_user: User, ap
 
 
 async def test_log_next_day_returns_to_today(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(workday_overrides=_WORKDAYS_AROUND_TODAY)
     await _open_log(app_user)
     _click_marker(app_user, "log-prev-day")
     await shows(app_user, "この日の記録はありません")
@@ -532,7 +539,12 @@ async def test_log_next_day_returns_to_today(app_user: User, app_env: AppEnv) ->
 async def test_log_category_mode_totals_follow_view_date(app_user: User, app_env: AppEnv) -> None:
     work = Category(name="開発")
     item = _done_item("設計", category_id=work.id)
-    app_env.seed(items=[item], categories=[work], records=[make_record(item, _yesterday_at(9), _yesterday_at(11))])
+    app_env.seed(
+        items=[item],
+        categories=[work],
+        records=[make_record(item, _yesterday_at(9), _yesterday_at(11))],
+        workday_overrides=_WORKDAYS_AROUND_TODAY,
+    )
     await _open_log(app_user)
     select_toggle(app_user, "カテゴリ別")
     await shows(app_user, "00:00")
@@ -544,6 +556,7 @@ async def test_log_category_mode_totals_follow_view_date(app_user: User, app_env
 
 
 async def test_log_reopen_starts_from_today(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(workday_overrides=_WORKDAYS_AROUND_TODAY)
     await _open_log(app_user)
     _click_marker(app_user, "log-prev-day")
     await shows(app_user, "この日の記録はありません")
@@ -553,3 +566,45 @@ async def test_log_reopen_starts_from_today(app_user: User, app_env: AppEnv) -> 
     await press(app_user, "l")
 
     await shows(app_user, "本日の記録はまだありません")
+
+
+# --- 未稼働日を飛ばす移動 -------------------------------------------------------------------
+
+
+def _skip_yesterday_env(app_env: AppEnv) -> None:
+    """昨日を未稼働日、一昨日を稼働日にし、一昨日の記録を用意する。"""
+    day_before = TODAY - timedelta(days=2)
+    item = _done_item("一昨日の作業")
+    app_env.seed(
+        items=[item],
+        records=[make_record(item, datetime.combine(day_before, time(9)), datetime.combine(day_before, time(10)))],
+        workday_overrides={TODAY - timedelta(days=1): False, day_before: True},
+    )
+
+
+async def test_log_arrow_key_skips_non_workday(app_user: User, app_env: AppEnv) -> None:
+    _skip_yesterday_env(app_env)
+    await _open_log(app_user)
+
+    await press(app_user, "ArrowLeft")
+
+    await shows(app_user, "一昨日の作業")
+
+
+async def test_log_shift_arrow_key_moves_one_day_even_if_non_workday(app_user: User, app_env: AppEnv) -> None:
+    _skip_yesterday_env(app_env)
+    await _open_log(app_user)
+
+    await press(app_user, "ArrowLeft", shift=True)
+
+    await shows(app_user, "この日の記録はありません")
+    await hides(app_user, "一昨日の作業")
+
+
+async def test_log_nav_button_skips_non_workday(app_user: User, app_env: AppEnv) -> None:
+    _skip_yesterday_env(app_env)
+    await _open_log(app_user)
+
+    _click_marker(app_user, "log-prev-day")
+
+    await shows(app_user, "一昨日の作業")
