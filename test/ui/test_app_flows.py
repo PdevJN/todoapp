@@ -716,10 +716,25 @@ async def test_settings_dialog_toggles_suspend_detection_and_saves_to_config(app
 
     await press(app_user, "o")
     await shows(app_user, "スリープ検知")
-    app_user.find(kind=ui.checkbox).click()
+    app_user.find(kind=ui.checkbox, marker="settings-suspend").click()
     click_displayed(app_user, "保存")
 
     assert json.loads(config_path.read_text(encoding="utf-8"))["suspend_detection"] is True
+
+
+async def test_settings_dialog_over_estimate_sound_is_on_by_default_and_can_be_turned_off(
+    app_user: User, app_env: AppEnv
+) -> None:
+    config_path = app_env.directory / "config.json"
+    await app_user.open("/")
+
+    await press(app_user, "o")
+    await shows(app_user, "見積り超過のとき音を鳴らす")
+    assert app_user.find(kind=ui.checkbox, marker="settings-sound").elements.pop().value is True
+    app_user.find(kind=ui.checkbox, marker="settings-sound").click()
+    click_displayed(app_user, "保存")
+
+    assert json.loads(config_path.read_text(encoding="utf-8"))["over_estimate_sound"] is False
 
 
 async def test_settings_dialog_saves_overtime_target_hours(app_user: User, app_env: AppEnv) -> None:

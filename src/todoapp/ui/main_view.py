@@ -11,6 +11,7 @@ from nicegui.events import GenericEventArguments, SortableEventArguments, ValueC
 from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import TodoService
 from todoapp.repository.config_repository import Theme
+from todoapp.ui.alert_sound import play_alert_sound
 from todoapp.ui.app_state import AppState
 from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_weekday, format_work_balance
 from todoapp.ui.item_links import build_link_entries, render_link_button
@@ -32,6 +33,7 @@ class MainView:
         open_help: Callable[[], None],
         get_standard_work_hours: Callable[[], float],
         get_suspend_detection: Callable[[], bool],
+        get_over_estimate_sound: Callable[[], bool],
     ) -> None:
         self._service = service
         self._state = state
@@ -43,6 +45,10 @@ class MainView:
         self._open_help = open_help
         self._get_standard_work_hours = get_standard_work_hours
         self._get_suspend_detection = get_suspend_detection
+        self._get_over_estimate_sound = get_over_estimate_sound
+        # 見積り超過の通知用: 見守り中のアイテムと、前回の超過状態(通常の見積り, 本日の見積り)
+        self._alert_item_id: str | None = None
+        self._alert_over: tuple[bool, bool] = (False, False)
         self._new_item_input: ui.input | None = None
         self._running_indicator: ui.row | None = None
         self._running_name_label: ui.label | None = None
@@ -276,11 +282,39 @@ class MainView:
         self._watch_running()
         self._update_running_indicator()
         running = self._service.running_record()
+        self._check_over_estimate_alert(running.item_id if running is not None else None)
         if running is None or self._elapsed_label is None:
             return
         if self._elapsed_item_id == running.item_id:
             self._elapsed_label.set_text(format_duration(running.elapsed_seconds(datetime.now())))
             self._apply_over_estimate_color(self._elapsed_label, running.item_id)
+
+    def _check_over_estimate_alert(self, running_item_id: str | None) -> None:
+        """実行中のアイテムが見積り(通常・本日の限定)を超えた瞬間に、1回だけ通知する(設定で有効なら音も鳴らす)。
+
+        超過した状態で実行を始めた場合や、別のアイテムへ切り替わった場合は通知しない(超えた瞬間だけが対象)。
+        """
+        if running_item_id is None:
+            self._alert_item_id = None
+            return
+        today = date.today()
+        over = (
+            self._service.is_over_estimate(running_item_id),
+            self._service.is_over_today_estimate(running_item_id, today),
+        )
+        previous = self._alert_over
+        was_watching = self._alert_item_id == running_item_id
+        self._alert_item_id = running_item_id
+        self._alert_over = over
+        if not was_watching:
+            return
+        newly = [label for label, now, before in zip(("見積り", "本日の見積り"), over, previous) if now and not before]
+        if not newly:
+            return
+        name = next((i.name for i in self._service.items if i.id == running_item_id), "")
+        ui.notify(f"「{name}」が{'・'.join(newly)}を超過しました", type="warning", position="top")
+        if self._get_over_estimate_sound():
+            play_alert_sound()
 
     def _watch_running(self) -> None:
         """実行中の見守り: 0:00を跨いだ記録の分割、スリープ等で止まっていた場合の停止(設定で有効な場合)、表示日の追従。"""

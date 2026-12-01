@@ -21,7 +21,7 @@ src/todoapp/
 │   └── work_summary.py      # 稼働集計の純粋関数(稼働日判定・期間検証・稼働日数/合計/残業時間/見積りGAPの集計)
 ├── repository/     # JSON永続化(json_repository.py: todos.json / config_repository.py: config.json / holiday_repository.py: holidays.json・祝日CSV取得 / alive_repository.py: alive.json・実行中の生存時刻)
 ├── ui/              # NiceGUI画面
-│   ├── settings_dialog.py       # 設定ダイアログ(`o`キー。標準労働時間・残業時間の目標・スリープ検知)
+│   ├── settings_dialog.py       # 設定ダイアログ(`o`キー。標準労働時間・残業時間の目標・スリープ検知・見積り超過の音)
 │   ├── item_links.py            # 一覧のリンクアイコン(1件は直接、2件以上はメニューで開く。webbrowser.open)
 │   ├── link_rows_editor.py      # アイテム編集フォームのリンク欄(テンプレートの置換項目ごとの入力欄)
 │   ├── link_template_dialog.py  # リンクテンプレートの管理ダイアログ(`u`キー)
@@ -53,7 +53,7 @@ src/todoapp/
 | ファイル | 内容 |
 |---|---|
 | `~/.todoapp/todos.json` | アイテム(完了日・リンクを含む)・実行記録・カテゴリ・リンクテンプレート(スキーマ`version` 2) |
-| `~/.todoapp/config.json` | テーマ設定(`auto`/`light`/`dark`)・週次カレンダーの週の開始曜日・標準労働時間・スリープ検知 |
+| `~/.todoapp/config.json` | テーマ設定(`auto`/`light`/`dark`)・週次カレンダーの週の開始曜日・標準労働時間・スリープ検知・見積り超過の音 |
 | `~/.todoapp/holidays.json` | 祝日データのキャッシュ(内閣府CSVから取得) |
 | `~/.todoapp/alive.json` | 実行中の最後に動作していた時刻(約2秒ごとに更新。再起動時の停止時刻に使う) |
 
