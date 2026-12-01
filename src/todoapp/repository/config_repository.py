@@ -14,6 +14,8 @@ DEFAULT_CONFIG_PATH = Path.home() / ".todoapp" / "config.json"
 DEFAULT_STANDARD_WORK_HOURS = 8.0
 DEFAULT_OVERTIME_TARGET_HOURS = 20.0
 MAX_OVERTIME_TARGET_HOURS = 744.0  # 31日×24時間
+DEFAULT_NEARBY_TASK_MINUTES = 30
+MAX_NEARBY_TASK_MINUTES = 1440  # 1日
 
 def _parse_theme(value: Any) -> Theme:
     if value == "light":
@@ -54,6 +56,13 @@ def _parse_over_estimate_sound(value: Any) -> bool:
     return value is not False
 
 
+def _parse_nearby_task_minutes(value: Any) -> int:
+    # boolはintのサブクラスのため除外する。0は有効(前後のタスクを表示しない)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_NEARBY_TASK_MINUTES:
+        return DEFAULT_NEARBY_TASK_MINUTES
+    return value
+
+
 def theme_to_dark_mode_value(theme: Theme) -> bool | None:
     if theme == "light":
         return False
@@ -78,6 +87,7 @@ class AppConfig:
     overtime_target_hours: float = DEFAULT_OVERTIME_TARGET_HOURS  # 月の残業時間の目標(時間)
     suspend_detection: bool = False  # スリープ等で処理が止まった場合に実行を停止するか
     over_estimate_sound: bool = True  # 見積り超過の通知で音を鳴らすか
+    nearby_task_minutes: int = DEFAULT_NEARBY_TASK_MINUTES  # 実行記録の追加で、前後に表示するタスクの範囲(分。0で表示しない)
 
 
 class ConfigRepository:
@@ -101,6 +111,7 @@ class ConfigRepository:
             overtime_target_hours=_parse_overtime_target_hours(raw.get("overtime_target_hours")),
             suspend_detection=_parse_suspend_detection(raw.get("suspend_detection")),
             over_estimate_sound=_parse_over_estimate_sound(raw.get("over_estimate_sound")),
+            nearby_task_minutes=_parse_nearby_task_minutes(raw.get("nearby_task_minutes")),
         )
 
     def save(self, config: AppConfig) -> None:
@@ -111,5 +122,6 @@ class ConfigRepository:
             "overtime_target_hours": config.overtime_target_hours,
             "suspend_detection": config.suspend_detection,
             "over_estimate_sound": config.over_estimate_sound,
+            "nearby_task_minutes": config.nearby_task_minutes,
         }
         atomic_write_text(self._path, json.dumps(payload, ensure_ascii=False, indent=2))

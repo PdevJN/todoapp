@@ -89,12 +89,17 @@ def build_app_ui(
         config_repository.save(config)
 
     def _on_settings_save(
-        hours: float, overtime_target: float, suspend_detection: bool, over_estimate_sound: bool
+        hours: float,
+        overtime_target: float,
+        suspend_detection: bool,
+        over_estimate_sound: bool,
+        nearby_task_minutes: int,
     ) -> None:
         config.standard_work_hours = hours
         config.overtime_target_hours = overtime_target
         config.suspend_detection = suspend_detection
         config.over_estimate_sound = over_estimate_sound
+        config.nearby_task_minutes = nearby_task_minutes
         config_repository.save(config)
         refresh_all()
 
@@ -308,12 +313,15 @@ def build_app_ui(
         lambda: config.overtime_target_hours,
         lambda: config.suspend_detection,
         lambda: config.over_estimate_sound,
+        lambda: config.nearby_task_minutes,
         _on_settings_save,
     )
     record_timeline_dialog = RecordTimelineDialog(service, refresh_all=refresh_all)
     log_view = LogView(service, state, open_timeline_edit=record_timeline_dialog.open_for)
     record_edit_dialog = RecordEditDialog(service, refresh_all=refresh_all)
-    manual_record_dialog = ManualRecordDialog(service, refresh_all=refresh_all)
+    manual_record_dialog = ManualRecordDialog(
+        service, refresh_all=refresh_all, get_nearby_task_minutes=lambda: config.nearby_task_minutes
+    )
     calendar_view = CalendarView(
         service,
         open_record_edit_dialog=record_edit_dialog.open_for,

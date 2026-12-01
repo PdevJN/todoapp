@@ -827,6 +827,20 @@ async def test_settings_dialog_over_estimate_sound_is_on_by_default_and_can_be_t
     assert json.loads(config_path.read_text(encoding="utf-8"))["over_estimate_sound"] is False
 
 
+async def test_settings_dialog_saves_nearby_task_minutes(app_user: User, app_env: AppEnv) -> None:
+    config_path = app_env.directory / "config.json"
+    await app_user.open("/")
+
+    await press(app_user, "o")
+    await shows(app_user, "前後のタスクを表示する範囲")
+    nearby = app_user.find(kind=ui.number, marker="settings-nearby").elements.pop()
+    assert nearby.value == 30
+    nearby.set_value(45)
+    click_displayed(app_user, "保存")
+
+    assert json.loads(config_path.read_text(encoding="utf-8"))["nearby_task_minutes"] == 45
+
+
 async def test_settings_dialog_saves_overtime_target_hours(app_user: User, app_env: AppEnv) -> None:
     config_path = app_env.directory / "config.json"
     await app_user.open("/")
