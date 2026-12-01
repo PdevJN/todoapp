@@ -600,6 +600,33 @@ class TodoService:
         todays = [r for r in self._data.records if r.start_time.date() == today]
         return sorted(todays, key=lambda r: r.start_time)
 
+    def executed_task_names(self, day: date) -> list[str]:
+        """`day`に開始した記録のタスク名を、重複を除いて開始の早い順に返す(実行中・手動追加の記録を含む)。"""
+        names: list[str] = []
+        for record in self.today_records(day):
+            if record.item_name not in names:
+                names.append(record.item_name)
+        return names
+
+    def record_before(self, moment: datetime, window_minutes: int) -> ExecutionRecord | None:
+        """`moment`より前に終わった同じ日の記録のうち、終了が最も近く、`window_minutes`分以内のもの(実行中は現在までとみなす)。"""
+        now = self._clock()
+        window = timedelta(minutes=window_minutes)
+        candidates = [
+            r
+            for r in self.today_records(moment.date())
+            if (r.end_time or now) <= moment and moment - (r.end_time or now) <= window
+        ]
+        return max(candidates, key=lambda r: r.end_time or now, default=None)
+
+    def record_after(self, moment: datetime, window_minutes: int) -> ExecutionRecord | None:
+        """`moment`より後に始まる同じ日の記録のうち、開始が最も近く、`window_minutes`分以内のもの。"""
+        window = timedelta(minutes=window_minutes)
+        candidates = [
+            r for r in self.today_records(moment.date()) if r.start_time >= moment and r.start_time - moment <= window
+        ]
+        return min(candidates, key=lambda r: r.start_time, default=None)
+
     def edit_record(self, record_id: str, *, start_time: datetime, end_time: datetime | None) -> None:
         record = self._find_record(record_id)
         record.start_time = start_time

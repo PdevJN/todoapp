@@ -1410,6 +1410,36 @@ def test_carry_over_moves_anchor_to_tomorrow_and_keeps_remaining_estimate() -> N
     assert repository.saved is not None
 
 
+def test_executed_task_names_are_distinct_in_start_order_for_the_day() -> None:
+    service, _, _ = _service()
+    day = date(2026, 8, 30)
+    service.add_manual_record(None, "後", datetime(2026, 8, 30, 13), datetime(2026, 8, 30, 14))
+    service.add_manual_record(None, "先", datetime(2026, 8, 30, 9), datetime(2026, 8, 30, 10))
+    service.add_manual_record(None, "先", datetime(2026, 8, 30, 11), datetime(2026, 8, 30, 12))
+    service.add_manual_record(None, "別の日", datetime(2026, 8, 29, 9), datetime(2026, 8, 29, 10))
+
+    assert service.executed_task_names(day) == ["先", "後"]
+    assert service.executed_task_names(date(2026, 8, 31)) == []
+
+
+def test_record_before_and_after_pick_the_nearest_within_the_window() -> None:
+    service, _, _ = _service()
+    service.add_manual_record(None, "遠い前", datetime(2026, 8, 30, 7), datetime(2026, 8, 30, 7, 30))
+    service.add_manual_record(None, "前A", datetime(2026, 8, 30, 8, 10), datetime(2026, 8, 30, 8, 20))
+    service.add_manual_record(None, "前B", datetime(2026, 8, 30, 8, 30), datetime(2026, 8, 30, 8, 45))
+    service.add_manual_record(None, "後A", datetime(2026, 8, 30, 10, 5), datetime(2026, 8, 30, 10, 10))
+    service.add_manual_record(None, "後B", datetime(2026, 8, 30, 10, 20), datetime(2026, 8, 30, 10, 25))
+
+    before = service.record_before(datetime(2026, 8, 30, 9), 30)
+    after = service.record_after(datetime(2026, 8, 30, 10), 30)
+
+    assert before is not None and before.item_name == "前B"
+    assert after is not None and after.item_name == "後A"
+    assert service.record_before(datetime(2026, 8, 30, 9), 10) is None  # 15分前なので範囲外
+    assert service.record_after(datetime(2026, 8, 30, 10), 3) is None
+    assert service.record_before(datetime(2026, 8, 30, 9), 0) is None
+
+
 def test_carry_over_with_target_moves_anchor_to_that_date() -> None:
     service, _, _ = _service()
     item = service.add_item("資料作成", ScheduleType.ONE_TIME, date(2026, 8, 30), estimate_hours=2.0)

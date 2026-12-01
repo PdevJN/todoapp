@@ -203,3 +203,22 @@ def test_load_falls_back_to_enabled_for_invalid_over_estimate_sound(tmp_path: Pa
     for invalid in ("no", 0, None, []):
         path.write_text(json.dumps({"over_estimate_sound": invalid}), encoding="utf-8")
         assert ConfigRepository(path=path).load().over_estimate_sound is True
+
+
+def test_nearby_task_minutes_defaults_to_30(tmp_path: Path) -> None:
+    assert ConfigRepository(path=tmp_path / "config.json").load().nearby_task_minutes == 30
+    assert AppConfig().nearby_task_minutes == 30
+
+
+def test_save_then_load_roundtrips_nearby_task_minutes_including_zero(tmp_path: Path) -> None:
+    repository = ConfigRepository(path=tmp_path / "config.json")
+    for minutes in (0, 45, 1440):
+        repository.save(AppConfig(nearby_task_minutes=minutes))
+        assert repository.load().nearby_task_minutes == minutes
+
+
+def test_load_falls_back_to_30_for_invalid_nearby_task_minutes(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    for invalid in (-1, 1441, 1.5, "30", True, None):
+        path.write_text(json.dumps({"nearby_task_minutes": invalid}), encoding="utf-8")
+        assert ConfigRepository(path=path).load().nearby_task_minutes == 30
