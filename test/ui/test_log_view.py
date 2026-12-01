@@ -138,6 +138,9 @@ async def test_log_lists_todays_records_in_start_order_with_times(app_user: User
 
     await shows(app_user, "09:00:00 - 09:45:00 (00:45:00)")
     await shows(app_user, "13:00:00 - 14:30:00 (01:30:00)")
+    # 通常表示は時分(秒はマウスオーバーまたはShift押下中に表示する)
+    await shows(app_user, "09:00 - 09:45 (00:45)")
+    await shows(app_user, "13:00 - 14:30 (01:30)")
     await hides(app_user, "本日の記録はまだありません")
     names = [e.text for e in _by_screen_order(app_user.find(kind=ui.label, marker=None).elements) if e.text in ("午前の作業", "午後の作業")]
     assert names == ["午前の作業", "午後の作業"]
@@ -449,7 +452,7 @@ async def test_order_mode_truncates_long_category_badge_and_shows_full_name_in_t
     await _open_log(app_user)
 
     [badge] = [e for e in app_user.find(kind=ui.badge).elements if e.text == _LONG_CATEGORY_NAME]
-    assert {"truncate", "shrink-0"} <= set(badge.classes)  # 幅を超える分は「...」で省略し、時刻側を押し出さない
+    assert {"truncate", "min-w-0"} <= set(badge.classes)  # 幅を超える分は「...」で省略し、狭い画面でも時刻と重ならない
     assert any(isinstance(child, ui.tooltip) and child.text == _LONG_CATEGORY_NAME for child in badge)
 
 
