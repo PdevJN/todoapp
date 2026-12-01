@@ -29,6 +29,7 @@ from todoapp.ui.category_edit_dialog import CategoryEditDialog
 from todoapp.ui.category_kind_dialog import CategoryKindDialog
 from todoapp.ui.category_list_dialog import CategoryListDialog
 from todoapp.ui.category_pick_dialog import CategoryPickDialog
+from todoapp.ui.carry_over_dialog import CarryOverDialog
 from todoapp.ui.category_summary_dialog import CategorySummaryDialog
 from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
@@ -55,6 +56,9 @@ def build_app() -> None:
     build_app_ui(
         JsonTodoRepository(), ConfigRepository(), HolidayRepository(), AliveRepository(), service=_shared_service
     )
+
+
+_NOTHING_TO_CARRY_OVER_MESSAGE = "繰越できるアイテムがありません(未完了で見積りが残っている当日のアイテムが対象です)"
 
 
 def build_app_ui(
@@ -183,15 +187,18 @@ def build_app_ui(
             state.select_items(set())
         refresh_all()
 
-    def carry_over_selected_items() -> None:
-        ids = set(state.selected_item_ids) or ({state.selected_item_id} if state.selected_item_id else set())
+    def _selected_item_ids() -> set[str]:
+        return set(state.selected_item_ids) or ({state.selected_item_id} if state.selected_item_id else set())
+
+    def carry_over_selected_items(target: date | None = None) -> None:
+        ids = _selected_item_ids()
         if not ids:
             return
-        carried = service.carry_over(ids, date.today())
+        carried = service.carry_over(ids, date.today(), target)
         if not carried:
-            ui.notify("繰越できるアイテムがありません(未完了で見積りが残っている当日のアイテムが対象です)", type="warning")
+            ui.notify(_NOTHING_TO_CARRY_OVER_MESSAGE, type="warning")
             return
-        ui.notify(f"{len(carried)}件を繰り越しました")
+        ui.notify(f"{len(carried)}件を繰り越しました" if target is None else f"{len(carried)}件を{target.month}/{target.day}へ繰り越しました")
         # メインパネルでは繰り越したアイテムが表示日から外れるため、選択も解除する
         if state.screen is Screen.MAIN:
             state.select(None)
@@ -284,6 +291,18 @@ def build_app_ui(
     )
     list_view = ListView(service, state, refresh_all=refresh_all)
     edit_dialog = EditDialog(service, refresh_all=refresh_all, get_standard_work_hours=lambda: config.standard_work_hours)
+    carry_over_dialog = CarryOverDialog(on_confirm=lambda target: carry_over_selected_items(target))
+
+    def open_carry_over_dialog() -> None:
+        ids = _selected_item_ids()
+        if not ids:
+            return
+        candidates = service.carry_over_candidates(ids, date.today())
+        if not candidates:
+            ui.notify(_NOTHING_TO_CARRY_OVER_MESSAGE, type="warning")
+            return
+        carry_over_dialog.open_for(len(candidates))
+
     settings_dialog = SettingsDialog(
         lambda: config.standard_work_hours,
         lambda: config.overtime_target_hours,
@@ -321,6 +340,7 @@ def build_app_ui(
     confirm_dialog.build()
     help_dialog.build()
     settings_dialog.build()
+    carry_over_dialog.build()
     link_template_dialog.build()
 
     main_root.bind_visibility_from(state, "screen", backward=lambda s: s is Screen.MAIN)
@@ -340,6 +360,7 @@ def build_app_ui(
         confirm_dialog,
         help_dialog,
         settings_dialog,
+        carry_over_dialog,
         link_template_dialog,
     ]
 
@@ -381,6 +402,7 @@ def build_app_ui(
         toggle_done_selected_items=toggle_done_selected_items,
         skip_selected_items=skip_selected_items,
         carry_over_selected_items=carry_over_selected_items,
+        open_carry_over_dialog=open_carry_over_dialog,
         delete_selected_items=delete_selected_items,
         delete_selected_records=delete_selected_records,
         delete_selected_categories=delete_selected_categories,

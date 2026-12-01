@@ -1410,6 +1410,39 @@ def test_carry_over_moves_anchor_to_tomorrow_and_keeps_remaining_estimate() -> N
     assert repository.saved is not None
 
 
+def test_carry_over_with_target_moves_anchor_to_that_date() -> None:
+    service, _, _ = _service()
+    item = service.add_item("資料作成", ScheduleType.ONE_TIME, date(2026, 8, 30), estimate_hours=2.0)
+
+    carried = service.carry_over([item.id], date(2026, 8, 30), date(2026, 9, 5))
+
+    assert carried == [item.id]
+    assert item.anchor_date == date(2026, 9, 5)
+    assert item.carried_from == date(2026, 8, 30)
+
+
+def test_carry_over_with_target_moves_past_anchor_directly_to_target() -> None:
+    service, _, _ = _service()
+    item = service.add_item("資料作成", ScheduleType.ONE_TIME, date(2026, 8, 28), estimate_hours=2.0)
+
+    service.carry_over([item.id], date(2026, 8, 30), date(2026, 8, 30))
+
+    assert item.anchor_date == date(2026, 8, 30)
+
+
+def test_carry_over_with_target_skips_items_whose_anchor_is_not_before_target() -> None:
+    service, _, _ = _service()
+    same_day = service.add_item("今日の作業", ScheduleType.ONE_TIME, date(2026, 8, 30), estimate_hours=1.0)
+    later = service.add_item("先の作業", ScheduleType.ONE_TIME, date(2026, 8, 30), estimate_hours=1.0)
+    later.anchor_date = date(2026, 9, 10)  # 既に繰越先より後
+
+    carried = service.carry_over([same_day.id, later.id], date(2026, 8, 30), date(2026, 8, 30))
+
+    assert carried == []
+    assert same_day.anchor_date == date(2026, 8, 30)
+    assert later.anchor_date == date(2026, 9, 10)
+
+
 def test_carry_over_from_past_anchor_moves_to_today() -> None:
     service, _, _ = _service()
     item = service.add_item("資料作成", ScheduleType.ONE_TIME, date(2026, 8, 28), estimate_hours=2.0)

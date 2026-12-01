@@ -387,6 +387,27 @@ def test_r_is_ignored_while_a_dialog_is_open(h: Harness) -> None:
     assert not h.called("carry_over_selected_items")
 
 
+def test_shift_r_opens_the_carry_over_dialog(h: Harness) -> None:
+    h.press("R", shift=True)
+
+    assert h.called("open_carry_over_dialog")
+    assert not h.called("carry_over_selected_items")
+
+
+def test_shift_r_works_in_read_only_view(h: Harness) -> None:
+    h.state.view_date = date.today() - timedelta(days=1)
+    h.press("R", shift=True)
+
+    assert h.called("open_carry_over_dialog")
+
+
+def test_shift_r_is_ignored_while_a_dialog_is_open(h: Harness) -> None:
+    h.set_true("is_dialog_open")
+    h.press("R", shift=True)
+
+    assert not h.called("open_carry_over_dialog")
+
+
 def test_c_cancels_running_of_selected_item(h: Harness) -> None:
     h.state.select("a")
     h.press("c")

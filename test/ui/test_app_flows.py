@@ -3,6 +3,7 @@
 保存先は一時ディレクトリで、操作後の結果は`todos.json`の再読込で確認する。
 """
 
+import asyncio
 import json
 from datetime import date, timedelta
 from typing import Any
@@ -184,6 +185,95 @@ async def test_r_carries_item_to_tomorrow_with_badge_and_keeps_remaining(app_use
     await shows(app_user, "資料作成")
     await shows(app_user, f"繰越 {TODAY.strftime('%m/%d')}〜")
     await shows(app_user, "見積り 2時間")
+
+
+async def test_shift_r_carries_item_to_the_date_chosen_in_the_dialog(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)])
+    await app_user.open("/")
+    click_row(app_user, "資料作成")
+
+    await press(app_user, "R", shift=True)
+    await shows(app_user, "繰越先を選択(1件)")
+    app_user.find(kind=ui.number, marker="carry-over-days").elements.pop().set_value(5)
+    await asyncio.sleep(0.1)
+    app_user.find(kind=ui.button, marker="carry-over-confirm").click()
+
+    await hides(app_user, "資料作成")
+    item = app_env.todos().items[0]
+    assert item.anchor_date == TODAY + timedelta(days=5)
+    assert item.carried_from == TODAY
+
+
+async def test_shift_r_dialog_links_days_and_date_inputs(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)])
+    await app_user.open("/")
+    click_row(app_user, "資料作成")
+
+    await press(app_user, "R", shift=True)
+    await shows(app_user, "繰越先を選択(1件)")
+    days = app_user.find(kind=ui.number, marker="carry-over-days").elements.pop()
+    date_input = app_user.find(kind=ui.input, marker="carry-over-date").elements.pop()
+    assert days.value == 1
+    assert date_input.value == (TODAY + timedelta(days=1)).isoformat()
+
+    date_input.set_value((TODAY + timedelta(days=9)).isoformat())
+    await asyncio.sleep(0.1)
+
+    assert days.value == 9
+
+
+async def test_shift_r_dialog_rejects_a_past_date(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)])
+    await app_user.open("/")
+    click_row(app_user, "資料作成")
+
+    await press(app_user, "R", shift=True)
+    await shows(app_user, "繰越先を選択(1件)")
+    app_user.find(kind=ui.input, marker="carry-over-date").elements.pop().set_value(
+        (TODAY - timedelta(days=1)).isoformat()
+    )
+    await asyncio.sleep(0.1)
+    app_user.find(kind=ui.button, marker="carry-over-confirm").click()
+
+    await app_user.should_see("繰越先は今日以降の日付を指定してください")
+    assert app_env.todos().items[0].anchor_date == TODAY
+
+
+async def test_shift_r_warns_and_does_not_open_the_dialog_when_nothing_can_be_carried(
+    app_user: User, app_env: AppEnv
+) -> None:
+    app_env.seed(items=[make_item("見積りなし", ScheduleType.ONE_TIME)])
+    await app_user.open("/")
+    click_row(app_user, "見積りなし")
+
+    await press(app_user, "R", shift=True)
+
+    await app_user.should_see("繰越できるアイテムがありません")
+    await hides(app_user, "繰越先を選択")
+
+
+async def test_shift_r_dialog_counts_only_the_items_that_can_be_carried(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(
+        items=[
+            make_item("対象", ScheduleType.ONE_TIME, estimate_hours=1.0),
+            make_item("対象外", ScheduleType.ONE_TIME),
+        ]
+    )
+    await app_user.open("/")
+    await press(app_user, "a", ctrl=True)
+
+    await press(app_user, "R", shift=True)
+
+    await shows(app_user, "繰越先を選択(1件)")
+
+
+async def test_shift_r_without_selection_does_not_open_the_dialog(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)])
+    await app_user.open("/")
+
+    await press(app_user, "R", shift=True)
+
+    await hides(app_user, "繰越先を選択")
 
 
 async def test_r_in_past_day_view_carries_item_to_today(app_user: User, app_env: AppEnv) -> None:

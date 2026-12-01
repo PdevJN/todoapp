@@ -475,10 +475,21 @@ class TodoService:
         self.set_skipped({item.id for item in items}, not all_skipped, today)
         return True
 
+    def carry_over_candidates(self, item_ids: Iterable[str], today: date) -> list[str]:
+        """選択のうち、繰越できる(`can_carry_over()`を満たす)アイテムのidを返す。"""
+        ids = set(item_ids)
+        return [
+            item.id
+            for item in self._data.items
+            if item.id in ids and can_carry_over(item, today, self.remaining_seconds(item.id))
+        ]
+
     @undoable("繰越")
-    def carry_over(self, item_ids: Iterable[str], today: date) -> list[str]:
+    def carry_over(self, item_ids: Iterable[str], today: date, target: date | None = None) -> list[str]:
         """未完了で見積りが残っている当日のアイテムを次の日へ繰り越し、繰り越したidを返す(対象外は変更しない)。
 
+        `target`を指定すると、その日へ繰り越す(基準日が`target`以降のアイテムは対象外)。
+        省略すると、基準日が過去なら今日、今日なら翌日へ繰り越す。
         見積りと累積はそのままなので、残り時間は繰越先でも続く。実行中なら停止する(記録は残す)。
         """
         ids = set(item_ids)
@@ -486,9 +497,12 @@ class TodoService:
         for item in self._data.items:
             if item.id not in ids or not can_carry_over(item, today, self.remaining_seconds(item.id)):
                 continue
+            destination = carry_over_target(item, today) if target is None else target
+            if destination <= item.anchor_date:
+                continue
             if item.carried_from is None:
                 item.carried_from = item.anchor_date
-            item.anchor_date = carry_over_target(item, today)
+            item.anchor_date = destination
             carried.append(item.id)
         if not carried:
             return []
