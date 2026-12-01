@@ -17,6 +17,24 @@ _MODE_ORDER = "order"
 _MODE_CATEGORY = "category"
 _MODE_LABELS = {_MODE_ORDER: "実行順", _MODE_CATEGORY: "カテゴリ別"}
 
+# `実行順`の時刻・経過時間は、通常は時分(HH:MM)で表示して幅を空け、`Shift`を押している間だけ
+# 秒まで(HH:MM:SS)表示する。両方の表記を行に持たせ、`body`の`log-shift`クラスで切り替える
+# (サーバー往復なしでクライアント側だけで切り替わる)。ウィンドウが非アクティブになったら解除する
+_LOG_TIME_CSS = """
+.log-time-short { display: inline; }
+.log-time-full { display: none; }
+body.log-shift .log-time-full { display: inline; }
+body.log-shift .log-time-short { display: none; }
+"""
+_LOG_SHIFT_SCRIPT = (
+    "<script>(() => {"
+    "const set = (on) => document.body.classList.toggle('log-shift', on);"
+    "document.addEventListener('keydown', (e) => { if (e.key === 'Shift') set(true); });"
+    "document.addEventListener('keyup', (e) => { if (e.key === 'Shift') set(false); });"
+    "window.addEventListener('blur', () => set(false));"
+    "})();</script>"
+)
+
 # (カテゴリ(Noneは未定), 本日の合計秒数, [(タスク名, 本日の実行秒数)])
 _CategoryRow = tuple[Category | None, float, list[tuple[str, float, bool]]]
 
@@ -36,7 +54,9 @@ class LogView(DialogMixin):
         self._category_time_labels: list[tuple[ui.label, list[ui.label]]] = []
 
     def build(self) -> None:
-        with ui.dialog() as self.dialog, ui.card().classes("w-[32rem] gap-2"):
+        ui.add_css(_LOG_TIME_CSS)
+        ui.add_body_html(_LOG_SHIFT_SCRIPT)
+        with ui.dialog() as self.dialog, ui.card().classes("gap-2") as self._card:
             with ui.row().classes("w-full items-center justify-between"):
                 ui.label("作業ログ").classes("text-lg font-bold")
                 self.mode_toggle = ui.toggle(
@@ -60,11 +80,19 @@ class LogView(DialogMixin):
                 self.copy_button.on("click", self._on_copied, js_handler=CLIPBOARD_COPY_HANDLER)
                 self.copy_button.set_visibility(False)
                 ui.button("閉じる", on_click=self.dialog.close).props("flat")
+        self._apply_card_width()
         ui.timer(1.0, self._tick)
+
+    def _apply_card_width(self) -> None:
+        # `実行順`は、タスク名の幅を確保するためQuasarのダイアログの上限(560px)いっぱいにする。
+        # `カテゴリ別`は従来の幅のまま
+        wide = self._mode == _MODE_ORDER
+        self._card.classes(add="w-[35rem]" if wide else "w-[32rem]", remove="w-[32rem]" if wide else "w-[35rem]")
 
     def open(self) -> None:
         self._mode = _MODE_ORDER
         self.mode_toggle.set_value(_MODE_ORDER)
+        self._apply_card_width()
         self._view_date = date.today()
         self._date_input.set_value(self._view_date.isoformat())
         self._weekday_label.set_text(format_weekday(self._view_date))
@@ -130,6 +158,7 @@ class LogView(DialogMixin):
         # カテゴリ別表示では記録を選択できないため、切り替え時に記録の選択を解除する
         self._mode = e.value
         self.copy_button.set_visibility(self._mode == _MODE_CATEGORY)
+        self._apply_card_width()
         self._state.select_records(set())
         self._state.select_record(None)
         self._select_anchor_index = None
@@ -219,13 +248,14 @@ class LogView(DialogMixin):
             category_name = category.name if category is not None else "未定"
             category_color = category.color if category is not None else "grey"
             expired = category is not None and is_category_expired(category, date.today())
-            # 左側(バッジ+タスク名)だけを縮められるようにし、長いタスク名は「...」で省略して
+            # 左側(バッジ+タスク名)だけを縮められるようにし(最小幅を下回る狭さでは、時刻側が2段目へ折り返す)、長いタスク名は「...」で省略して
             # マウスオーバーで全文をツールチップ表示する(時刻・ボタン側は幅を固定して見切れを防ぐ)
-            with ui.row().classes("items-center gap-2 no-wrap min-w-0 flex-1"):
-                # 長いカテゴリ名は幅を制限して「...」で省略し、マウスオーバーで全文を表示する
+            with ui.row().classes("items-center gap-2 no-wrap min-w-[12rem] flex-1 overflow-hidden"):
+                # 長いカテゴリ名は幅を制限して「...」で省略し、マウスオーバーで全文を表示する。
+                # ウィンドウが狭いときに右側の時刻へ重ならないよう、バッジも縮められるようにする
                 with ui.badge(f"❗️{category_name}" if expired else category_name).props(
                     f"outline color={category_color}"
-                ).classes("shrink-0 max-w-[7rem] truncate"):
+                ).classes("min-w-0 max-w-[6rem] truncate"):
                     ui.tooltip(
                         f"{category_name} — {expired_category_tooltip(category)}"
                         if expired and category is not None
@@ -235,8 +265,16 @@ class LogView(DialogMixin):
                     ui.badge("手動").props("color=red-2 text-color=red-10").classes("shrink-0")
                 with ui.label(record.item_name).classes("font-medium truncate min-w-0"):
                     ui.tooltip(record.item_name)
-            with ui.row().classes("items-center gap-1 no-wrap shrink-0"):
-                ui.label(f"{start} - {end} ({elapsed})").classes("text-gray-500 font-mono")
+            with ui.row().classes("items-center gap-1 no-wrap shrink-0 ml-auto"):
+                # 通常は時分、マウスオーバーまたは`Shift`押下中は秒まで表示する
+                short_end = record.end_time.strftime("%H:%M") if record.end_time else "実行中"
+                short_elapsed = format_hhmm(record.elapsed_seconds(record.end_time or datetime.now()))
+                with ui.element("span").classes("text-gray-500 font-mono whitespace-nowrap"):
+                    ui.label(f"{record.start_time.strftime('%H:%M')} - {short_end} ({short_elapsed})").classes(
+                        "log-time-short"
+                    )
+                    ui.label(f"{start} - {end} ({elapsed})").classes("log-time-full")
+                    ui.tooltip(f"{start} - {end} ({elapsed})")
                 # 実行中の記録は終了時刻が未確定のためカレンダーでは編集できない。
                 # 行クリック(選択)を発火させないよう、クリックの伝播を止める
                 edit_button = ui.button(icon="calendar_month").props("flat dense round size=sm")
