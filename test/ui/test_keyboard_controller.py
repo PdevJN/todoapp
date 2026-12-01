@@ -235,25 +235,53 @@ def test_shift_arrow_is_ignored_on_list_with_dialog_or_without_shift(
 
 
 @pytest.mark.parametrize(("key", "delta"), [("ArrowRight", 1), ("ArrowLeft", -1)])
-def test_arrow_moves_log_date_while_log_is_open(h: Harness, key: str, delta: int) -> None:
+def test_arrow_steps_log_date_to_workday_while_log_is_open(h: Harness, key: str, delta: int) -> None:
     h.set_true("is_log_open", "is_dialog_open")
     h.press(key)
 
+    h.cb["step_log_workday"].assert_called_once_with(delta)
+    assert not h.called("shift_log_date")
+    assert not h.called("step_view_workday")
+
+
+@pytest.mark.parametrize(("key", "delta"), [("ArrowRight", 1), ("ArrowLeft", -1)])
+def test_shift_arrow_moves_log_date_every_day_while_log_is_open(h: Harness, key: str, delta: int) -> None:
+    h.set_true("is_log_open", "is_dialog_open")
+    h.press(key, shift=True)
+
     h.cb["shift_log_date"].assert_called_once_with(delta)
+    assert not h.called("step_log_workday")
     assert not h.called("shift_view_date")
 
 
 def test_arrow_does_not_move_log_date_when_log_is_closed(h: Harness) -> None:
+    h.set_true("is_dialog_open")
     h.press("ArrowRight")
 
-    assert not h.called("shift_log_date")
+    assert not h.called("step_log_workday")
 
 
-def test_shift_arrow_does_not_move_log_date_while_log_is_open(h: Harness) -> None:
-    h.set_true("is_log_open", "is_dialog_open")
-    h.press("ArrowRight", shift=True)
+# --- ←/→(メインパネルの表示日を稼働日へ移動) ------------------------------------------------
 
-    assert not h.called("shift_log_date")
+
+@pytest.mark.parametrize(("key", "delta"), [("ArrowRight", 1), ("ArrowLeft", -1)])
+def test_arrow_steps_view_date_to_workday_on_main(h: Harness, key: str, delta: int) -> None:
+    h.press(key)
+
+    h.cb["step_view_workday"].assert_called_once_with(delta)
+    assert not h.called("shift_view_date")
+
+
+@pytest.mark.parametrize(
+    ("screen", "dialog_open"), [(Screen.LIST, False), (Screen.MAIN, True)]
+)
+def test_arrow_does_not_step_view_date_on_list_or_with_dialog(h: Harness, screen: Screen, dialog_open: bool) -> None:
+    h.state.screen = screen
+    if dialog_open:
+        h.set_true("is_dialog_open")
+    h.press("ArrowRight")
+
+    assert not h.called("step_view_workday")
 
 
 # --- Enter(実行・停止) ------------------------------------------------------------------

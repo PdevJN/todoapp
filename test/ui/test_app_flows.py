@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from nicegui import ui
+from nicegui.events import GenericEventArguments
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
@@ -980,3 +981,77 @@ async def test_deleting_in_edit_list_clears_the_row_selection(app_user: User, ap
     await press(app_user, "z", ctrl=True)  # 削除を取り消しても、戻った行にチェックは付かない
     assert _names(app_env) == ["残す", "消す"]
     assert table.selected == []
+
+
+# --- 表示日の移動(未稼働日を飛ばす) -------------------------------------------------------
+
+
+def _non_workday_tomorrow_env(app_env: AppEnv) -> None:
+    """明日を未稼働日、明後日を稼働日にし、明後日だけに表示されるアイテムを用意する。"""
+    app_env.seed(
+        items=[make_item("明後日の作業", ScheduleType.ONE_TIME, anchor_date=TODAY + timedelta(days=2))],
+        workday_overrides={TODAY + timedelta(days=1): False, TODAY + timedelta(days=2): True},
+    )
+
+
+async def test_arrow_key_skips_non_workday_on_main(app_user: User, app_env: AppEnv) -> None:
+    _non_workday_tomorrow_env(app_env)
+    await app_user.open("/")
+
+    await press(app_user, "ArrowRight")
+
+    await shows(app_user, "明後日の作業")
+
+
+async def test_shift_arrow_key_moves_one_day_even_if_non_workday_on_main(app_user: User, app_env: AppEnv) -> None:
+    _non_workday_tomorrow_env(app_env)
+    await app_user.open("/")
+
+    await press(app_user, "ArrowRight", shift=True)
+    await hides(app_user, "明後日の作業")
+    await press(app_user, "ArrowRight", shift=True)
+
+    await shows(app_user, "明後日の作業")
+
+
+def _in_dialog(element: Any) -> bool:
+    while element is not None:
+        if isinstance(element, ui.dialog):
+            return True
+        element = element.parent_slot.parent if element.parent_slot else None
+    return False
+
+
+def _click_next_button(user: User, *, shift: bool) -> None:
+    """メインパネルの`▶`(ダイアログ内の同じアイコンのボタンは除く)を、Shiftの有無を指定してクリックする。
+
+    ブラウザが送る`shiftKey`の引数を再現する。
+    """
+    button = next(
+        b
+        for b in user.find(kind=ui.button).elements
+        if b.props.get("icon") == "chevron_right" and not _in_dialog(b)
+    )
+    assert user.client is not None
+    with user.client:
+        for listener in button._event_listeners.values():  # noqa: SLF001
+            if listener.type == "click":
+                listener.handler(GenericEventArguments(sender=button, client=user.client, args={"shiftKey": shift}))
+
+
+async def test_nav_button_skips_non_workday_on_main(app_user: User, app_env: AppEnv) -> None:
+    _non_workday_tomorrow_env(app_env)
+    await app_user.open("/")
+
+    _click_next_button(app_user, shift=False)
+
+    await shows(app_user, "明後日の作業")
+
+
+async def test_shift_click_on_nav_button_moves_one_day_on_main(app_user: User, app_env: AppEnv) -> None:
+    _non_workday_tomorrow_env(app_env)
+    await app_user.open("/")
+
+    _click_next_button(app_user, shift=True)
+
+    await hides(app_user, "明後日の作業")

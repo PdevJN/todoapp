@@ -41,8 +41,13 @@ _CategoryRow = tuple[Category | None, float, list[tuple[str, float, bool]]]
 
 class LogView(DialogMixin):
     def __init__(
-        self, service: TodoService, state: AppState, open_timeline_edit: Callable[[str], None]
+        self,
+        service: TodoService,
+        state: AppState,
+        open_timeline_edit: Callable[[str], None],
+        next_workday: Callable[[date, int], date | None],
     ) -> None:
+        self._next_workday = next_workday
         self._service = service
         self._state = state
         self._open_timeline_edit = open_timeline_edit
@@ -64,16 +69,12 @@ class LogView(DialogMixin):
                 ).props("dense")
             # 表示する日を前後の日・日付入力で切り替える(開くたびに当日から始まり、保存しない)
             with ui.row().classes("items-center gap-1"):
-                ui.button(icon="chevron_left", on_click=lambda: self.shift_view_date(-1)).props(
-                    "flat dense round"
-                ).mark("log-prev-day")
+                self._nav_button("chevron_left", -1).mark("log-prev-day")
                 self._date_input = ui.input(
                     value=self._view_date.isoformat(), on_change=self._on_view_date_change
                 ).props("type=date dense")
                 self._weekday_label = ui.label(format_weekday(self._view_date))
-                ui.button(icon="chevron_right", on_click=lambda: self.shift_view_date(1)).props(
-                    "flat dense round"
-                ).mark("log-next-day")
+                self._nav_button("chevron_right", 1).mark("log-next-day")
             self.log_container = ui.column().classes("w-full gap-1")
             with ui.row().classes("w-full justify-end gap-2"):
                 self.copy_button = ui.button("経過時間をコピー", icon="content_copy").props("flat")
@@ -142,6 +143,26 @@ class LogView(DialogMixin):
 
     def shift_view_date(self, days: int) -> None:
         self._date_input.value = (self._view_date + timedelta(days=days)).isoformat()
+
+    def step_view_workday(self, direction: int) -> None:
+        """前後の稼働日へ表示日を切り替える(未稼働日は飛ばす)。無ければ警告する。"""
+        target = self._next_workday(self._view_date, direction)
+        if target is None:
+            ui.notify("移動できる稼働日がありません", type="warning")
+            return
+        self._date_input.value = target.isoformat()
+
+    def _nav_button(self, icon: str, direction: int) -> ui.button:
+        """`◀`/`▶`。通常は稼働日へ、Shiftを押しながらクリックすると1日ずつ(全日)移動する。"""
+        button = ui.button(icon=icon).props("flat dense round")
+        button.on("click", lambda e: self._on_nav_click(direction, e), args=["shiftKey"])
+        return button
+
+    def _on_nav_click(self, direction: int, e: GenericEventArguments) -> None:
+        if isinstance(e.args, dict) and e.args.get("shiftKey"):
+            self.shift_view_date(direction)
+        else:
+            self.step_view_workday(direction)
 
     def _on_view_date_change(self, e: ValueChangeEventArguments[str]) -> None:
         if not e.value:

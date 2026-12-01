@@ -38,6 +38,8 @@ class KeyboardController:
         open_link_templates: Callable[[], None],
         shift_view_date: Callable[[int], None],
         shift_log_date: Callable[[int], None],
+        step_view_workday: Callable[[int], None],
+        step_log_workday: Callable[[int], None],
         toggle_done_selected_items: Callable[[], None],
         skip_selected_items: Callable[[], None],
         carry_over_selected_items: Callable[[], None],
@@ -81,6 +83,8 @@ class KeyboardController:
         self._open_link_templates = open_link_templates
         self._shift_view_date = shift_view_date
         self._shift_log_date = shift_log_date
+        self._step_view_workday = step_view_workday
+        self._step_log_workday = step_log_workday
         self._toggle_done_selected_items = toggle_done_selected_items
         self._skip_selected_items = skip_selected_items
         self._carry_over_selected_items = carry_over_selected_items
@@ -157,15 +161,20 @@ class KeyboardController:
             return
 
         if e.key.arrow_left or e.key.arrow_right:
-            if not (e.modifiers.shift or e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt):
-                # 作業ログ表示中は、←/→で表示する日を前日・翌日へ切り替える
-                if self._is_log_open():
-                    self._shift_log_date(1 if e.key.arrow_right else -1)
-                return
-
-        if (e.key.arrow_left or e.key.arrow_right) and e.modifiers.shift:
-            if self._state.screen is Screen.MAIN and not self._is_dialog_open():
-                self._shift_view_date(1 if e.key.arrow_right else -1)
+            direction = 1 if e.key.arrow_right else -1
+            plain = not (e.modifiers.shift or e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt)
+            # ←/→は未稼働日(土日祝・稼働日の格子でオフにした日)を飛ばし、Shiftを押しながらだと全日を1日ずつ移動する。
+            # 作業ログ表示中は作業ログの表示日、そうでなければメイン画面の表示日を切り替える
+            if self._is_log_open():
+                if plain:
+                    self._step_log_workday(direction)
+                elif e.modifiers.shift:
+                    self._shift_log_date(direction)
+            elif self._state.screen is Screen.MAIN and not self._is_dialog_open():
+                if plain:
+                    self._step_view_workday(direction)
+                elif e.modifiers.shift:
+                    self._shift_view_date(direction)
             return
 
         item_id = self._state.selected_item_id

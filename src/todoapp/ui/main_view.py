@@ -34,6 +34,7 @@ class MainView:
         get_standard_work_hours: Callable[[], float],
         get_suspend_detection: Callable[[], bool],
         get_over_estimate_sound: Callable[[], bool],
+        next_workday: Callable[[date, int], date | None],
     ) -> None:
         self._service = service
         self._state = state
@@ -46,6 +47,7 @@ class MainView:
         self._get_standard_work_hours = get_standard_work_hours
         self._get_suspend_detection = get_suspend_detection
         self._get_over_estimate_sound = get_over_estimate_sound
+        self._next_workday = next_workday
         # 見積り超過の通知用: 見守り中のアイテムと、前回の超過状態(通常の見積り, 本日の見積り)
         self._alert_item_id: str | None = None
         self._alert_over: tuple[bool, bool] = (False, False)
@@ -93,12 +95,12 @@ class MainView:
                 self._running_remaining_label = ui.label().classes("font-mono text-lg")
             # 表示する日を前後の日・日付入力で切り替える(今日以外は閲覧用)
             with ui.row().classes("items-center gap-1"):
-                ui.button(icon="chevron_left", on_click=lambda: self.shift_view_date(-1)).props("flat dense round")
+                self._nav_button("chevron_left", -1)
                 self._date_input = ui.input(
                     value=self._state.view_date.isoformat(), on_change=self._on_view_date_change
                 ).props("type=date dense")
                 self._weekday_label = ui.label(format_weekday(self._state.view_date))
-                ui.button(icon="chevron_right", on_click=lambda: self.shift_view_date(1)).props("flat dense round")
+                self._nav_button("chevron_right", 1)
                 self._work_balance_label = ui.label("").classes("text-sm ml-2")
                 with self._work_balance_label:
                     self._work_balance_tooltip = ui.tooltip("")
@@ -248,6 +250,26 @@ class MainView:
 
     def shift_view_date(self, days: int) -> None:
         self._date_input.value = (self._state.view_date + timedelta(days=days)).isoformat()
+
+    def step_view_workday(self, direction: int) -> None:
+        """前後の稼働日へ表示日を切り替える(未稼働日は飛ばす)。無ければ警告する。"""
+        target = self._next_workday(self._state.view_date, direction)
+        if target is None:
+            ui.notify("移動できる稼働日がありません", type="warning")
+            return
+        self._date_input.value = target.isoformat()
+
+    def _nav_button(self, icon: str, direction: int) -> ui.button:
+        """`◀`/`▶`。通常は稼働日へ、Shiftを押しながらクリックすると1日ずつ(全日)移動する。"""
+        button = ui.button(icon=icon).props("flat dense round")
+        button.on("click", lambda e: self._on_nav_click(direction, e), args=["shiftKey"])
+        return button
+
+    def _on_nav_click(self, direction: int, e: GenericEventArguments) -> None:
+        if isinstance(e.args, dict) and e.args.get("shiftKey"):
+            self.shift_view_date(direction)
+        else:
+            self.step_view_workday(direction)
 
     def _on_view_date_change(self, e: ValueChangeEventArguments[str]) -> None:
         if not e.value:

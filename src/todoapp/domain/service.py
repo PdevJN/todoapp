@@ -31,7 +31,7 @@ from todoapp.domain.models import (
     today_estimate_seconds,
 )
 from todoapp.domain.undo import Snapshot, UndoHistory
-from todoapp.domain.work_summary import WorkSummary, build_work_summary, is_workday
+from todoapp.domain.work_summary import WorkSummary, build_work_summary, is_workday, next_workday
 
 
 def undoable[**P, R](
@@ -570,6 +570,10 @@ class TodoService:
             estimates=estimates,
             actuals=actuals,
         )
+
+    def next_workday(self, start: date, step: int, holidays: Mapping[date, str]) -> date | None:
+        """`start`の前後で最も近い稼働日(土日祝・稼働日の格子でオフにした日を飛ばす)。"""
+        return next_workday(start, step, self._data.workday_overrides, holidays)
 
     def set_workday(self, day: date, workday: bool, holidays: Mapping[date, str]) -> None:
         """日ごとの稼働日の指定を保存する。既定(平日かつ祝日でない)と同じ値なら上書きを削除する。
