@@ -84,10 +84,13 @@ def build_app_ui(
         config.week_start = week_start
         config_repository.save(config)
 
-    def _on_settings_save(hours: float, overtime_target: float, suspend_detection: bool) -> None:
+    def _on_settings_save(
+        hours: float, overtime_target: float, suspend_detection: bool, over_estimate_sound: bool
+    ) -> None:
         config.standard_work_hours = hours
         config.overtime_target_hours = overtime_target
         config.suspend_detection = suspend_detection
+        config.over_estimate_sound = over_estimate_sound
         config_repository.save(config)
         refresh_all()
 
@@ -277,6 +280,7 @@ def build_app_ui(
         open_help=help_dialog.open,
         get_standard_work_hours=lambda: config.standard_work_hours,
         get_suspend_detection=lambda: config.suspend_detection,
+        get_over_estimate_sound=lambda: config.over_estimate_sound,
     )
     list_view = ListView(service, state, refresh_all=refresh_all)
     edit_dialog = EditDialog(service, refresh_all=refresh_all, get_standard_work_hours=lambda: config.standard_work_hours)
@@ -284,6 +288,7 @@ def build_app_ui(
         lambda: config.standard_work_hours,
         lambda: config.overtime_target_hours,
         lambda: config.suspend_detection,
+        lambda: config.over_estimate_sound,
         _on_settings_save,
     )
     record_timeline_dialog = RecordTimelineDialog(service, refresh_all=refresh_all)

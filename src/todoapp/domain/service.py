@@ -574,6 +574,11 @@ class TodoService:
         estimate_seconds = round(item.estimate_hours * 3600)
         return estimate_seconds > 0 and self.cumulative_seconds(item_id) > estimate_seconds
 
+    def is_over_today_estimate(self, item_id: str, today: date) -> bool:
+        """本日の限定見積りが有効で、本日の実行時間がそれを超えているか(ちょうどは超過にしない)。"""
+        estimate = today_estimate_seconds(self._find_item(item_id), today)
+        return estimate is not None and self.today_total_seconds(item_id, today) > estimate
+
     def remaining_hours(self, item_id: str) -> float:
         return self.remaining_seconds(item_id) / 3600
 

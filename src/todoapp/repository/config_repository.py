@@ -49,6 +49,11 @@ def _parse_suspend_detection(value: Any) -> bool:
     return value is True
 
 
+def _parse_over_estimate_sound(value: Any) -> bool:
+    # 既定は有効。明示的にFalseのときだけ無効にする
+    return value is not False
+
+
 def theme_to_dark_mode_value(theme: Theme) -> bool | None:
     if theme == "light":
         return False
@@ -72,6 +77,7 @@ class AppConfig:
     standard_work_hours: float = DEFAULT_STANDARD_WORK_HOURS  # 1日の標準労働時間(時間)
     overtime_target_hours: float = DEFAULT_OVERTIME_TARGET_HOURS  # 月の残業時間の目標(時間)
     suspend_detection: bool = False  # スリープ等で処理が止まった場合に実行を停止するか
+    over_estimate_sound: bool = True  # 見積り超過の通知で音を鳴らすか
 
 
 class ConfigRepository:
@@ -94,6 +100,7 @@ class ConfigRepository:
             standard_work_hours=_parse_standard_work_hours(raw.get("standard_work_hours")),
             overtime_target_hours=_parse_overtime_target_hours(raw.get("overtime_target_hours")),
             suspend_detection=_parse_suspend_detection(raw.get("suspend_detection")),
+            over_estimate_sound=_parse_over_estimate_sound(raw.get("over_estimate_sound")),
         )
 
     def save(self, config: AppConfig) -> None:
@@ -103,5 +110,6 @@ class ConfigRepository:
             "standard_work_hours": config.standard_work_hours,
             "overtime_target_hours": config.overtime_target_hours,
             "suspend_detection": config.suspend_detection,
+            "over_estimate_sound": config.over_estimate_sound,
         }
         atomic_write_text(self._path, json.dumps(payload, ensure_ascii=False, indent=2))
