@@ -731,6 +731,12 @@ class TodoService:
                 item.category_id = None
         self._save()
 
+    @undoable("終了日を変更")
+    def set_item_end_date(self, item_id: str, end_date: date | None) -> None:
+        item = self._find_item(item_id)
+        item.end_date = end_date
+        self._save()
+
     @undoable("カテゴリの設定")
     def set_item_category(self, item_id: str, category_id: str | None) -> None:
         item = self._find_item(item_id)

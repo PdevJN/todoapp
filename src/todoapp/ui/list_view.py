@@ -6,10 +6,10 @@ from datetime import date
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, ScheduleType, expired_category_tooltip, has_control_chars, is_category_expired, is_done, is_skipped
+from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, has_control_chars, has_ended, is_category_expired, is_done, is_skipped
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
-from todoapp.ui.formatting import SCHEDULE_LABELS, carried_badge_text, format_duration
+from todoapp.ui.formatting import SCHEDULE_LABELS, carried_badge_text, end_date_text, format_duration
 from todoapp.ui.item_links import build_link_entries, open_link
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 from todoapp.ui.table_layout import FIT_TABLE_CLASS, FIT_TABLE_CSS, fixed_width
@@ -18,14 +18,22 @@ from todoapp.ui.vendor.sortable_table.sortable_table import SortableTable
 COLUMNS = [
     {"name": "name", "label": "アイテム名", "field": "name", "align": "left"},
     fixed_width({"name": "anchor", "label": "基準日", "field": "anchor", "align": "left"}, 5),
+    fixed_width({"name": "end", "label": "終了日", "field": "end", "align": "left"}, 5),
     fixed_width({"name": "cumulative", "label": "累積経過時間", "field": "cumulative", "align": "right"}, 7),
     fixed_width({"name": "remaining", "label": "残りの完了時間", "field": "remaining", "align": "right"}, 7.5),
 ]
 
 
 class ListView:
-    def __init__(self, service: TodoService, state: AppState, refresh_all: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        service: TodoService,
+        state: AppState,
+        refresh_all: Callable[[], None],
+        open_end_date_dialog: Callable[[str], None],
+    ) -> None:
         self._service = service
+        self._open_end_date_dialog = open_end_date_dialog
         self._state = state
         self._refresh_all = refresh_all
         self._rendered_ids: list[str] = []
@@ -65,6 +73,7 @@ class ListView:
             # 行のどこをクリックしても選択できるようにrowClickでも選択状態を反映する
             self.table.on("rowClick", self._on_row_click, args=[[], ["id"]])
             self.table.on("openLink", self._on_open_link)
+            self.table.on("editEndDate", self._on_edit_end_date)
             # メインパネルと同様に、アイテム名の隣にスケジュール種別をバッジで併記する
             self.table.add_slot(
                 "body-cell-name",
@@ -97,6 +106,21 @@ class ListView:
                 </q-td>
                 """,
             )
+            # 繰り返しのアイテムは、終了日のセルのクリックで終了日を変更できる(行の選択には伝えない)
+            self.table.add_slot(
+                "body-cell-end",
+                r"""
+                <q-td :props="props">
+                    <span v-if="props.row.end_editable" class="cursor-pointer" style="text-decoration: underline dotted"
+                          :class="props.row.ended ? 'text-grey' : ''"
+                          @click.stop="$parent.$emit('editEndDate', {id: props.row.id})">
+                        {{ props.row.end }}
+                        <q-tooltip>{{ props.row.ended ? '終了済み(クリックで変更)' : 'クリックで終了日を設定' }}</q-tooltip>
+                    </span>
+                    <span v-else>-</span>
+                </q-td>
+                """,
+            )
             # 行をドラッグ&ドロップで並べ替える(メインパネルと同じ並び)
             SortableTable(self.table, self._on_reorder)
             self.render()
@@ -124,6 +148,9 @@ class ListView:
         link = next((link for link in item.links if link.id == e.args["link"]), None) if item else None
         if link is not None:
             open_link(self._service.link_url(link))
+
+    def _on_edit_end_date(self, e: GenericEventArguments) -> None:
+        self._open_end_date_dialog(e.args["id"])
 
     def _on_select(self, e: TableSelectionEventArguments) -> None:
         self._state.select_items({row["id"] for row in e.selection})
@@ -197,6 +224,9 @@ class ListView:
                     "carried": carried_badge_text(item) or "",
                     "schedule": SCHEDULE_LABELS[item.schedule_type.value],
                     "anchor": "-" if is_undecided else item.anchor_date.strftime("%m/%d"),
+                    "end": end_date_text(item),
+                    "end_editable": item.schedule_type in REPEATING_SCHEDULES,
+                    "ended": has_ended(item, today),
                     "cumulative": format_duration(cumulative),
                     "remaining": format_duration(remaining) if item.estimate_hours > 0 else "-",
                     "category_label": category.name if category else "未定",

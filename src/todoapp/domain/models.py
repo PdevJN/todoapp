@@ -293,6 +293,7 @@ class TodoItem:
     done_date: date | None = None  # 完了した日(最後に完了にした日)。判定はis_done()を使う
     skip_date: date | None = None  # スキップした日(繰り返しのアイテムのみ有効)。判定はis_skipped()を使う
     carried_from: date | None = None  # 初めて繰り越したときの元の基準日(当日のアイテムのみ有効)
+    end_date: date | None = None  # 繰り返しの最終日(この日まで実行対象。繰り返しのアイテムのみ有効)。判定はhas_ended()を使う
     links: list[ItemLink] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
@@ -309,6 +310,7 @@ class TodoItem:
             "done_date": self.done_date.isoformat() if self.done_date else None,
             "skip_date": self.skip_date.isoformat() if self.skip_date else None,
             "carried_from": self.carried_from.isoformat() if self.carried_from else None,
+            "end_date": self.end_date.isoformat() if self.end_date else None,
             "links": [link.to_dict() for link in self.links],
         }
 
@@ -318,6 +320,7 @@ class TodoItem:
         today_estimate_date = data.get("today_estimate_date")
         skip_date = data.get("skip_date")
         carried_from = data.get("carried_from")
+        end_date = data.get("end_date")
         return TodoItem(
             id=data["id"],
             name=data["name"],
@@ -330,6 +333,7 @@ class TodoItem:
             done_date=date.fromisoformat(done_date) if done_date else None,
             skip_date=date.fromisoformat(skip_date) if skip_date else None,
             carried_from=date.fromisoformat(carried_from) if carried_from else None,
+            end_date=date.fromisoformat(end_date) if end_date else None,
             links=[ItemLink.from_dict(link) for link in data.get("links", [])],
         )
 
@@ -429,6 +433,7 @@ def is_done(item: TodoItem, today: date) -> bool:
     return item.done_date == today
 
 
+# 繰り返しのスケジュール(スキップ・終了日の対象)
 REPEATING_SCHEDULES = (ScheduleType.DAILY, ScheduleType.WEEKLY, ScheduleType.MONTHLY)
 
 
@@ -472,8 +477,24 @@ def matches_done_filter(item: TodoItem, today: date, done_filter: DoneFilter) ->
     return not is_done(item, today) and not is_skipped(item, today)
 
 
+def has_ended(item: TodoItem, today: date) -> bool:
+    """繰り返しのアイテムが終了日を過ぎたか(終了日の当日は終了にしない)。当日・未定は終了日を使わない。"""
+    return item.schedule_type in REPEATING_SCHEDULES and item.end_date is not None and today > item.end_date
+
+
+def validate_end_date(schedule_type: ScheduleType, anchor_date: date, end_date: date | None) -> str | None:
+    """終了日の検証。問題があれば警告文、無ければ`None`。毎日は基準日を使わないため、基準日とは比べない。"""
+    if end_date is None:
+        return None
+    if schedule_type not in REPEATING_SCHEDULES:
+        return "終了日は繰り返し(毎日・週次・月次)のアイテムだけに設定できます"
+    if schedule_type is not ScheduleType.DAILY and end_date < anchor_date:
+        return "終了日は基準日以降の日付にしてください"
+    return None
+
+
 def is_due_today(item: TodoItem, today: date) -> bool:
-    if item.schedule_type is ScheduleType.UNDECIDED:
+    if item.schedule_type is ScheduleType.UNDECIDED or has_ended(item, today):
         return False
     if item.schedule_type is ScheduleType.DAILY:
         return True

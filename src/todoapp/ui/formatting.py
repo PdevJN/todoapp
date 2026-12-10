@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from todoapp.domain.models import ScheduleType, TodoItem
+from todoapp.domain.models import REPEATING_SCHEDULES, ScheduleType, TodoItem
 
 SCHEDULE_LABELS = {
     "daily": "毎日",
@@ -121,3 +121,10 @@ def carried_badge_text(item: TodoItem) -> str | None:
     if item.carried_from is None or item.schedule_type is not ScheduleType.ONE_TIME:
         return None
     return f"繰越 {item.carried_from.strftime('%m/%d')}〜"
+
+
+def end_date_text(item: TodoItem) -> str:
+    """編集一覧の`終了日`列の文言。繰り返し以外・未設定は`-`。"""
+    if item.end_date is None or item.schedule_type not in REPEATING_SCHEDULES:
+        return "-"
+    return item.end_date.strftime("%m/%d")
