@@ -5,7 +5,14 @@ from datetime import date
 
 from nicegui import ui
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, ScheduleType, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import (
+    ITEM_NAME_MAX_LENGTH,
+    REPEATING_SCHEDULES,
+    ScheduleType,
+    today_estimate_seconds,
+    validate_end_date,
+    validate_item_name,
+)
 from todoapp.domain.service import TodoService
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
@@ -56,9 +63,13 @@ class EditDialog(DialogMixin):
                 SCHEDULE_LABELS,
                 label="スケジュール",
                 value=ScheduleType.ONE_TIME.value,
-            ).classes("w-full")
+            ).classes("w-full").mark("edit-schedule")
             self._schedule_select.on_value_change(self._update_anchor_visibility)
             self._anchor_input = ui.input(label="基準日").props("type=date").classes("w-full")
+            # 繰り返しの最終日(空欄は期限なし)。当日・未定では隠し、保存すると消える
+            self._end_date_input = (
+                ui.input(label="終了日(空欄は期限なし)").props("type=date clearable").classes("w-full").mark("edit-end-date")
+            )
             with ui.row().classes("w-full items-center no-wrap gap-2"):
                 ui.label("見積り").classes("text-gray-600")
                 self._estimate_hours_input = ui.number(label="時間", min=0, step=1).classes("flex-grow")
@@ -114,6 +125,7 @@ class EditDialog(DialogMixin):
         self._name_input.value = item.name
         self._schedule_select.value = item.schedule_type.value
         self._anchor_input.value = item.anchor_date.isoformat()
+        self._end_date_input.value = item.end_date.isoformat() if item.end_date else ""
         hours, minutes = estimate_to_hours_minutes(item.estimate_hours)
         self._estimate_hours_input.value = hours
         self._estimate_minutes_input.value = minutes
@@ -151,6 +163,7 @@ class EditDialog(DialogMixin):
 
     def _update_anchor_visibility(self) -> None:
         self._anchor_input.set_visibility(self._schedule_select.value not in _NO_ANCHOR_SCHEDULES)
+        self._end_date_input.set_visibility(ScheduleType(self._schedule_select.value) in REPEATING_SCHEDULES)
 
     def _save(self) -> None:
         if self._item_id is None:
@@ -172,6 +185,15 @@ class EditDialog(DialogMixin):
             if schedule_type.value not in _NO_ANCHOR_SCHEDULES
             else date.today()
         )
+        end_date = (
+            date.fromisoformat(self._end_date_input.value)
+            if schedule_type in REPEATING_SCHEDULES and self._end_date_input.value
+            else None
+        )
+        error = validate_end_date(schedule_type, anchor_date, end_date)
+        if error is not None:
+            ui.notify(error, type="warning")
+            return
         # 1回の保存は、Undoでも1件として戻せるようにまとめる
         with self._service.undo_group("アイテムを編集"):
             self._service.edit_item(
@@ -187,6 +209,7 @@ class EditDialog(DialogMixin):
                     float(self._today_estimate_minutes_input.value or 0),
                 ),
             )
+            self._service.set_item_end_date(self._item_id, end_date)
             self._service.set_item_category(self._item_id, self._category_select.value)
             self._service.set_item_links(self._item_id, links)
         self.dialog.close()

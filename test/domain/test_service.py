@@ -1696,3 +1696,14 @@ def test_resaving_an_unchanged_today_estimate_does_not_push_an_undo_entry() -> N
 
     assert service.undo() == "アイテムを編集"  # 取り消すのは、Bの見積りの設定
     assert [e.item_id for e in service.estimate_history] == [first.id]
+
+
+def test_set_item_end_date_hides_the_item_after_the_end_date() -> None:
+    service, repository, _ = _service()
+    item = service.add_item("散歩", ScheduleType.DAILY, date(2026, 8, 30))
+    service.set_item_end_date(item.id, date(2026, 8, 31))
+    assert repository.saved is not None and repository.saved.items[0].end_date == date(2026, 8, 31)
+    assert [i.id for i in service.items_due_today(date(2026, 8, 31))] == [item.id]
+    assert service.items_due_today(date(2026, 9, 1)) == []
+    service.set_item_end_date(item.id, None)
+    assert [i.id for i in service.items_due_today(date(2026, 9, 1))] == [item.id]

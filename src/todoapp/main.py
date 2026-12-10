@@ -34,6 +34,7 @@ from todoapp.ui.category_summary_dialog import CategorySummaryDialog
 from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.edit_dialog import EditDialog
+from todoapp.ui.end_date_dialog import EndDateDialog
 from todoapp.ui.help_dialog import HelpDialog
 from todoapp.ui.keyboard import SHORTCUT_KEYS, KeyboardController
 from todoapp.ui.link_template_dialog import LinkTemplateDialog
@@ -295,7 +296,8 @@ def build_app_ui(
         get_over_estimate_sound=lambda: config.over_estimate_sound,
         next_workday=lambda day, step: service.next_workday(day, step, holidays),
     )
-    list_view = ListView(service, state, refresh_all=refresh_all)
+    end_date_dialog = EndDateDialog(service, refresh_all=refresh_all)
+    list_view = ListView(service, state, refresh_all=refresh_all, open_end_date_dialog=end_date_dialog.open_for)
     edit_dialog = EditDialog(service, refresh_all=refresh_all, get_standard_work_hours=lambda: config.standard_work_hours)
     carry_over_dialog = CarryOverDialog(on_confirm=lambda target: carry_over_selected_items(target))
 
@@ -341,6 +343,7 @@ def build_app_ui(
     main_root = main_view.build()
     list_root = list_view.build()
     edit_dialog.build()
+    end_date_dialog.build()
     log_view.build()
     record_edit_dialog.build()
     manual_record_dialog.build()
@@ -362,6 +365,7 @@ def build_app_ui(
 
     all_dialogs: list[DialogMixin] = [
         edit_dialog,
+        end_date_dialog,
         log_view,
         record_edit_dialog,
         record_timeline_dialog,

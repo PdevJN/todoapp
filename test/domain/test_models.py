@@ -12,12 +12,14 @@ from todoapp.domain.models import (
     can_carry_over,
     carry_over_target,
     expired_category_tooltip,
+    has_ended,
     is_category_expired,
     is_done,
     is_due_today,
     is_skipped,
     matches_done_filter,
     today_estimate_seconds,
+    validate_end_date,
 )
 
 
@@ -396,3 +398,54 @@ def test_carried_from_round_trips_and_defaults_to_none_for_legacy_data() -> None
     legacy = {k: v for k, v in item.to_dict().items() if k != "carried_from"}
     assert TodoItem.from_dict(legacy).carried_from is None
     assert _carry_item().to_dict()["carried_from"] is None
+
+
+# 終了日(繰り返しのアイテムの実行対象の終わり)
+
+
+@pytest.mark.parametrize("schedule_type", [ScheduleType.DAILY, ScheduleType.WEEKLY, ScheduleType.MONTHLY])
+def test_repeating_item_is_due_through_its_end_date_and_not_after(schedule_type: ScheduleType) -> None:
+    anchor = date(2026, 8, 3)  # 月曜
+    end = date(2026, 9, 3)
+    item = TodoItem(name="t", schedule_type=schedule_type, anchor_date=anchor, end_date=end)
+    # 終了日当日は対象(週次は木曜、月次は3日なので、終了日がちょうど実行日になる日を選ぶ)
+    last_due = {ScheduleType.DAILY: end, ScheduleType.WEEKLY: date(2026, 8, 31), ScheduleType.MONTHLY: end}[schedule_type]
+    assert is_due_today(item, last_due)
+    after = {ScheduleType.DAILY: end + timedelta(days=1), ScheduleType.WEEKLY: date(2026, 9, 7), ScheduleType.MONTHLY: date(2026, 10, 3)}[schedule_type]
+    assert not is_due_today(item, after)
+    assert has_ended(item, end + timedelta(days=1))
+    assert not has_ended(item, end)
+
+
+def test_end_date_is_ignored_for_one_time_and_undecided() -> None:
+    one_time = TodoItem(name="t", schedule_type=ScheduleType.ONE_TIME, anchor_date=_TODAY, end_date=_TODAY - timedelta(days=1))
+    assert is_due_today(one_time, _TODAY)
+    assert not has_ended(one_time, _TODAY)
+    undecided = TodoItem(name="t", schedule_type=ScheduleType.UNDECIDED, anchor_date=_TODAY, end_date=_TODAY - timedelta(days=1))
+    assert not has_ended(undecided, _TODAY)
+
+
+def test_item_without_end_date_never_ends() -> None:
+    item = TodoItem(name="t", schedule_type=ScheduleType.DAILY, anchor_date=_TODAY)
+    assert not has_ended(item, date(2099, 1, 1))
+    assert is_due_today(item, date(2099, 1, 1))
+
+
+def test_end_date_round_trips_and_defaults_to_none_for_legacy_data() -> None:
+    item = TodoItem(name="t", schedule_type=ScheduleType.DAILY, anchor_date=_TODAY, end_date=date(2026, 12, 31))
+    assert item.to_dict()["end_date"] == "2026-12-31"
+    assert TodoItem.from_dict(item.to_dict()) == item
+    legacy = {k: v for k, v in item.to_dict().items() if k != "end_date"}
+    assert TodoItem.from_dict(legacy).end_date is None
+
+
+def test_validate_end_date() -> None:
+    anchor = date(2026, 8, 10)
+    assert validate_end_date(ScheduleType.WEEKLY, anchor, None) is None
+    assert validate_end_date(ScheduleType.WEEKLY, anchor, anchor) is None
+    assert validate_end_date(ScheduleType.MONTHLY, anchor, anchor - timedelta(days=1)) == "終了日は基準日以降の日付にしてください"
+    assert validate_end_date(ScheduleType.WEEKLY, anchor, anchor - timedelta(days=1)) is not None
+    # 毎日は基準日を使わないため、過去の終了日も許す(すぐに終わらせる場合)
+    assert validate_end_date(ScheduleType.DAILY, anchor, anchor - timedelta(days=30)) is None
+    # 当日・未定は終了日を持たない
+    assert validate_end_date(ScheduleType.ONE_TIME, anchor, anchor + timedelta(days=1)) == "終了日は繰り返し(毎日・週次・月次)のアイテムだけに設定できます"

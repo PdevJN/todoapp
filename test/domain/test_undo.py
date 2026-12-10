@@ -313,3 +313,14 @@ def test_undo_group_that_raises_is_not_recorded_and_resets_nesting() -> None:
 
     assert service.undo() == "アイテムを編集"
     assert service.items[0].name == "b"  # 例外前の変更は残る(例外で巻き戻しはしない)
+
+
+def test_undo_set_item_end_date_restores_the_previous_end_date() -> None:
+    service, _, _ = _service()
+    item = service.add_item("散歩", ScheduleType.DAILY, TODAY)
+    service.set_item_end_date(item.id, TODAY + timedelta(days=7))
+
+    assert service.undo() == "終了日を変更"
+    assert service.items[0].end_date is None
+    assert service.redo() == "終了日を変更"
+    assert service.items[0].end_date == TODAY + timedelta(days=7)
