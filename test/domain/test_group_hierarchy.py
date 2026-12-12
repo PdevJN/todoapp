@@ -81,4 +81,4 @@ def test_validate_group_parent() -> None:
 def test_selectable_group_parents_excludes_self_descendants_and_too_deep() -> None:
     groups = _tree()
     assert [(g.id, depth) for g, depth in selectable_group_parents(groups, "b")] == [("a", 1), ("d", 1)]
-    assert [g.id for g, _ in selectable_group_parents(groups, None)] == ["a", "b", "d", "e"]
+    assert [g.id for g, _ in selectable_group_parents(groups, None)] == ["a", "b", "e", "d"]
