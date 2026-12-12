@@ -173,3 +173,21 @@ async def test_saving_without_renaming_is_allowed_even_when_a_same_named_sibling
     click_displayed(app_user, "保存")  # 名前も親も変えない
 
     await hides(app_user, "グループの編集")
+
+
+async def test_edit_dialog_keeps_showing_a_parent_beyond_the_depth_limit(app_user: User, app_env: AppEnv) -> None:
+    a = Group(name="A")
+    b = Group(name="B", parent_id=a.id)
+    c = Group(name="C", parent_id=b.id)
+    d = Group(name="D", parent_id=c.id)  # 4段目(保存データが上限を超えている)
+    app_env.seed(groups=[a, b, c, d])
+    await _open_edit(app_user, d.id)
+
+    [select] = app_user.find(marker="group-parent-select").elements
+    assert isinstance(select, ui.select)
+    assert select.value == c.id
+
+    click_displayed(app_user, "保存")  # 親を変えない保存は、上限の検証で止めない
+
+    await hides(app_user, "グループの編集")
+    assert {g.name: g.parent_id for g in app_env.todos().groups}["D"] == c.id
