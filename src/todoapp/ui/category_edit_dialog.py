@@ -40,6 +40,7 @@ class CategoryEditDialog(DialogMixin):
             self._kind_input = ui.input(label="種別").props(f"maxlength={CATEGORY_KIND_MAX_LENGTH}").classes("w-full")
             self._prj_code_input = ui.input(label="PRJコード").props(f"maxlength={CATEGORY_PRJ_CODE_MAX_LENGTH}").classes("w-full")
             self._expiry_input = ui.input(label="有効期限日").props("type=date").classes("w-full")
+            self._exclude_copy_switch = ui.switch("経過時間のコピーに含めない").mark("category-exclude-copy")
             ui.label("カラー").classes("text-sm text-gray-500 -mb-1")
             with ui.row().classes("gap-1"):
                 for color in CATEGORY_COLORS:
@@ -61,6 +62,7 @@ class CategoryEditDialog(DialogMixin):
         self._kind_input.value = category.kind
         self._prj_code_input.value = category.prj_code
         self._expiry_input.value = category.expiry_date.isoformat() if category.expiry_date else ""
+        self._exclude_copy_switch.value = category.exclude_from_copy
         self._color_badge.text = category.name
         self._select_color(category.color)
         self.dialog.open()
@@ -97,6 +99,7 @@ class CategoryEditDialog(DialogMixin):
             expiry_date=expiry_date,
             color=self._selected_color,
             prj_code=prj_code,
+            exclude_from_copy=bool(self._exclude_copy_switch.value),
         )
         self.dialog.close()
         self._refresh_all()

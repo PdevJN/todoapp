@@ -857,7 +857,15 @@ class TodoService:
 
     @undoable("カテゴリを編集")
     def edit_category(
-        self, category_id: str, *, name: str, kind: str, expiry_date: date | None, color: str, prj_code: str
+        self,
+        category_id: str,
+        *,
+        name: str,
+        kind: str,
+        expiry_date: date | None,
+        color: str,
+        prj_code: str,
+        exclude_from_copy: bool | None = None,
     ) -> None:
         category = self._find_category(category_id)
         category.name = name
@@ -865,6 +873,8 @@ class TodoService:
         category.expiry_date = expiry_date
         category.color = color
         category.prj_code = prj_code
+        if exclude_from_copy is not None:  # 指定が無ければ変えない
+            category.exclude_from_copy = exclude_from_copy
         self._save()
 
     def delete_category(self, category_id: str) -> None:
@@ -1075,6 +1085,19 @@ class TodoService:
         for item in self._data.items:
             if item.id in ids:
                 item.difficulty = difficulty
+        self._save()
+
+    @undoable("区切りの設定")
+    def set_item_divider(self, item_id: str, color: str | None) -> None:
+        """アイテムを区切り行にする(`color`は`#RRGGBB`)。`None`で通常のアイテムへ戻す。
+
+        区切りは見積り・難易度を持たないため、区切りにするときは消す。
+        """
+        item = self._find_item(item_id)
+        item.divider_color = color
+        if color is not None:
+            item.difficulty = None
+            self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0)
         self._save()
 
     def difficulty_summaries(self) -> list[DifficultySummary]:

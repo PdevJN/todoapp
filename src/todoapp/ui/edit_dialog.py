@@ -8,14 +8,17 @@ from nicegui import ui
 from todoapp.domain.models import (
     DIFFICULTY_LABELS,
     DIFFICULTY_UNSET_LABEL,
+    DIVIDER_DEFAULT_COLOR,
     ITEM_NAME_MAX_LENGTH,
     Difficulty,
     Group,
     REPEATING_SCHEDULES,
     ScheduleType,
     group_path_text,
+    is_divider,
     ordered_groups,
     today_estimate_seconds,
+    validate_divider_color,
     validate_end_date,
     validate_item_name,
 )
@@ -78,13 +81,21 @@ class EditDialog(DialogMixin):
             self._end_date_input = (
                 ui.input(label="終了日(空欄は期限なし)").props("type=date clearable").classes("w-full").mark("edit-end-date")
             )
-            with ui.row().classes("w-full items-center no-wrap gap-2"):
+            # 区切り(昼食・移動など作業ではない動き)。オンにすると背景色を選べ、見積り・難易度は持たない
+            self._divider_switch = ui.switch("区切り(背景色で目立たせる)").mark("edit-divider")
+            self._divider_switch.on_value_change(self._update_divider_visibility)
+            self._divider_color_input = (
+                ui.color_input(label="区切りの色", value=DIVIDER_DEFAULT_COLOR).classes("w-full").mark("edit-divider-color")
+            )
+            self._estimate_row = ui.row().classes("w-full items-center no-wrap gap-2")
+            with self._estimate_row:
                 ui.label("見積り").classes("text-gray-600")
                 self._estimate_hours_input = ui.number(label="時間", min=0, step=1).classes("flex-grow")
                 self._estimate_minutes_input = ui.number(
                     label="分", min=0, max=59, step=1, precision=0
                 ).classes("flex-grow")
-            with ui.row().classes("w-full items-center no-wrap gap-2"):
+            self._today_estimate_row = ui.row().classes("w-full items-center no-wrap gap-2")
+            with self._today_estimate_row:
                 ui.label("本日の見積り").classes("text-gray-600")
                 self._today_estimate_hours_input = ui.number(label="時間", min=0, step=1).classes("flex-grow")
                 self._today_estimate_minutes_input = ui.number(
@@ -167,8 +178,11 @@ class EditDialog(DialogMixin):
         self._category_select.set_options(category_options, value=item.category_id)
         self._set_group_options(item.group_id)
         self._difficulty_select.value = item.difficulty.value if item.difficulty is not None else None
+        self._divider_switch.value = is_divider(item)
+        self._divider_color_input.value = item.divider_color or DIVIDER_DEFAULT_COLOR
         self._link_editor.load(item.links, self._service.link_templates)
         self._update_anchor_visibility()
+        self._update_divider_visibility()
         self._update_work_balance()
         self.dialog.open()
 
@@ -203,6 +217,12 @@ class EditDialog(DialogMixin):
         else:
             self._work_balance_label.classes(add="text-gray-600", remove="text-negative")
 
+    def _update_divider_visibility(self) -> None:
+        divider = bool(self._divider_switch.value)
+        self._divider_color_input.set_visibility(divider)
+        for element in (self._estimate_row, self._today_estimate_row, self._work_balance_label, self._difficulty_select):
+            element.set_visibility(not divider)
+
     def _update_anchor_visibility(self) -> None:
         self._anchor_input.set_visibility(self._schedule_select.value not in _NO_ANCHOR_SCHEDULES)
         self._end_date_input.set_visibility(ScheduleType(self._schedule_select.value) in REPEATING_SCHEDULES)
@@ -236,12 +256,19 @@ class EditDialog(DialogMixin):
         if error is not None:
             ui.notify(error, type="warning")
             return
+        divider = bool(self._divider_switch.value)
+        divider_color = str(self._divider_color_input.value or "").strip().lower() if divider else None
+        if divider_color is not None:
+            error = validate_divider_color(divider_color)
+            if error is not None:
+                ui.notify(error, type="warning")
+                return
         group_id = self._group_select.value
         if group_id is not None and not self._service.group_exists(group_id):
             ui.notify("選んだグループが見つかりません(別の画面で削除された可能性があります)", type="warning")
             return
         difficulty_value = self._difficulty_select.value
-        difficulty = Difficulty(difficulty_value) if difficulty_value else None
+        difficulty = Difficulty(difficulty_value) if difficulty_value and not divider else None
         # 1回の保存は、Undoでも1件として戻せるようにまとめる
         with self._service.undo_group("アイテムを編集"):
             self._service.edit_item(
@@ -261,6 +288,7 @@ class EditDialog(DialogMixin):
             self._service.set_item_category(self._item_id, self._category_select.value)
             self._service.set_items_group([self._item_id], group_id)
             self._service.set_items_difficulty([self._item_id], difficulty)
+            self._service.set_item_divider(self._item_id, divider_color)
             self._service.set_item_links(self._item_id, links)
         self.dialog.close()
         self._refresh_all()

@@ -65,10 +65,11 @@ class Category:
     expiry_date: date | None = None
     color: str = field(default_factory=lambda: random.choice(CATEGORY_COLORS))
     prj_code: str = ""
+    exclude_from_copy: bool = False  # 作業ログの`経過時間をコピー`に含めない(任意項目。無ければFalse)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "kind": self.kind,
@@ -76,6 +77,9 @@ class Category:
             "color": self.color,
             "prj_code": self.prj_code,
         }
+        if self.exclude_from_copy:
+            data["exclude_from_copy"] = True
+        return data
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> Category:
@@ -87,6 +91,7 @@ class Category:
             expiry_date=date.fromisoformat(expiry_date) if expiry_date else None,
             color=data.get("color") or random.choice(CATEGORY_COLORS),
             prj_code=data.get("prj_code", ""),
+            exclude_from_copy=data.get("exclude_from_copy") is True,
         )
 
 
@@ -173,6 +178,35 @@ def parse_difficulty(value: object) -> Difficulty | None:
         return Difficulty(value)
     except ValueError:
         return None
+
+
+DIVIDER_DEFAULT_COLOR = "#ffe082"
+_DIVIDER_COLOR_PATTERN = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def validate_divider_color(color: str) -> str | None:
+    """区切りの背景色(`#RRGGBB`)を検証する。問題があればその内容を、無ければNoneを返す。"""
+    if _DIVIDER_COLOR_PATTERN.fullmatch(color) is None:
+        return "区切りの色は#RRGGBBの形式で指定してください"
+    return None
+
+
+def divider_rgb(color: str) -> str:
+    """`#RRGGBB`を`r, g, b`の文字列にする(CSSの`rgba(var(--x), 0.5)`用)。"""
+    return ", ".join(str(int(color[i : i + 2], 16)) for i in (1, 3, 5))
+
+
+def divider_text_color(
+    color: str, alpha: float = 1.0, base: tuple[int, int, int] = (255, 255, 255)
+) -> str:
+    """背景色の明るさから、読みやすい文字色(黒か白)を選ぶ。
+
+    `alpha`・`base`を渡すと、`base`の上に半透明で重ねた後の色の明るさで選ぶ(テーマ別の表示用)。
+    """
+    channels = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    red, green, blue = (c * alpha + b * (1 - alpha) for c, b in zip(channels, base, strict=True))
+    luminance = 0.299 * red + 0.587 * green + 0.114 * blue
+    return "#000000" if luminance >= 150 else "#ffffff"
 
 
 def has_control_chars(text: str) -> bool:
@@ -464,6 +498,17 @@ def validate_item_link_fields(
     return None
 
 
+def _parse_divider_color(value: object) -> str | None:
+    """保存値を区切りの色にする。無い・不正な値は通常のアイテム(`None`)として読む。"""
+    if isinstance(value, str) and validate_divider_color(value) is None:
+        return value
+    return None
+
+
+def is_divider(item: TodoItem) -> bool:
+    return item.divider_color is not None
+
+
 @dataclass
 class TodoItem:
     name: str
@@ -479,6 +524,7 @@ class TodoItem:
     carried_from: date | None = None  # 初めて繰り越したときの元の基準日(当日のアイテムのみ有効)
     end_date: date | None = None  # 繰り返しの最終日(この日まで実行対象。繰り返しのアイテムのみ有効)。判定はhas_ended()を使う
     difficulty: Difficulty | None = None  # 難易度(未設定は`None`)。見積りと実績の振り返りに使う
+    divider_color: str | None = None  # 区切り行の背景色(`#RRGGBB`)。`None`は通常のアイテム。判定はis_divider()を使う
     links: list[ItemLink] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
@@ -501,6 +547,8 @@ class TodoItem:
         }
         if self.difficulty is not None:
             data["difficulty"] = self.difficulty.value
+        if self.divider_color is not None:
+            data["divider_color"] = self.divider_color
         return data
 
     @staticmethod
@@ -525,6 +573,7 @@ class TodoItem:
             carried_from=date.fromisoformat(carried_from) if carried_from else None,
             end_date=date.fromisoformat(end_date) if end_date else None,
             difficulty=parse_difficulty(data.get("difficulty")),
+            divider_color=_parse_divider_color(data.get("divider_color")),
             links=[ItemLink.from_dict(link) for link in data.get("links", [])],
         )
 
