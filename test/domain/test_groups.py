@@ -174,3 +174,12 @@ def test_group_summary_counts_running_and_done_items_but_not_deleted_ones() -> N
 def test_group_summary_of_unknown_group_raises() -> None:
     with pytest.raises(KeyError):
         _service().group_summary("missing")
+
+
+def test_group_exists() -> None:
+    service = _service()
+    group = service.add_group("G")
+
+    assert service.group_exists(group.id)
+    service.delete_groups([group.id])
+    assert not service.group_exists(group.id)

@@ -200,6 +200,10 @@ class EditDialog(DialogMixin):
         if error is not None:
             ui.notify(error, type="warning")
             return
+        group_id = self._group_select.value
+        if group_id is not None and not self._service.group_exists(group_id):
+            ui.notify("選んだグループが見つかりません(別の画面で削除された可能性があります)", type="warning")
+            return
         # 1回の保存は、Undoでも1件として戻せるようにまとめる
         with self._service.undo_group("アイテムを編集"):
             self._service.edit_item(
@@ -217,7 +221,7 @@ class EditDialog(DialogMixin):
             )
             self._service.set_item_end_date(self._item_id, end_date)
             self._service.set_item_category(self._item_id, self._category_select.value)
-            self._service.set_items_group([self._item_id], self._group_select.value)
+            self._service.set_items_group([self._item_id], group_id)
             self._service.set_item_links(self._item_id, links)
         self.dialog.close()
         self._refresh_all()

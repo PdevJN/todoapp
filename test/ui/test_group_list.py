@@ -146,3 +146,78 @@ async def test_escape_closes_the_group_list(app_user: User, app_env: AppEnv) -> 
     await _open(app_user)
     await press(app_user, "Escape")
     await hides(app_user, "グループ一覧")
+
+
+async def test_undo_after_delete_does_not_leave_a_stale_checked_row(app_user: User, app_env: AppEnv) -> None:
+    group = Group(name="G")
+    app_env.seed(groups=[group])
+    await _open(app_user)
+    _select_row(app_user, group.id)
+
+    await press(app_user, "Delete")  # 属するアイテムが無いので確認なしで削除
+    await _wait_rows(app_user, 0)
+    await press(app_user, "z", ctrl=True)
+    await _wait_rows(app_user, 1)
+
+    assert _group_table(app_user).selected == []  # 戻した行が、選択状態と食い違ってチェック済みにならない
+
+
+async def test_deleting_from_the_edit_dialog_leaves_no_hidden_selection(app_user: User, app_env: AppEnv) -> None:
+    group = Group(name="G")
+    app_env.seed(groups=[group])
+    await _open(app_user)
+    _select_row(app_user, group.id)
+    await press(app_user, "e")
+    await shows(app_user, "グループの編集")
+
+    click_displayed(app_user, "削除")
+    await hides(app_user, "グループの編集")
+    await press(app_user, "Escape")  # 見えない選択が残っていると、1回目のESCは選択解除に使われて一覧が閉じない
+
+    await hides(app_user, "グループ一覧")
+
+
+async def test_unchecking_every_row_clears_the_current_group(app_user: User, app_env: AppEnv) -> None:
+    group = Group(name="G")
+    app_env.seed(groups=[group])
+    await _open(app_user)
+    table = _group_table(app_user)
+    UserInteraction(app_user, {table}, None).trigger(
+        "selection", {"added": True, "rows": [{"id": group.id}], "keys": [group.id]}
+    )
+    UserInteraction(app_user, {table}, None).trigger(
+        "selection", {"added": False, "rows": [{"id": group.id}], "keys": [group.id]}
+    )
+
+    await press(app_user, "e")  # チェックを全部外したら、編集の対象は無い
+
+    await hides(app_user, "グループの編集")
+
+
+async def test_empty_enter_in_the_new_group_input_warns(app_user: User, app_env: AppEnv) -> None:
+    await _open(app_user)
+
+    app_user.find(content="新しいグループ名").type("   ").trigger("keydown.enter.exact")
+
+    await app_user.should_see("グループ名を入力してください")
+
+
+async def test_ctrl_and_shift_click_select_multiple_groups(app_user: User, app_env: AppEnv) -> None:
+    a, b, c = Group(name="A"), Group(name="B"), Group(name="C")
+    app_env.seed(groups=[a, b, c])
+    await _open(app_user)
+    table = _group_table(app_user)
+
+    def click(group: Group, **flags: bool) -> None:
+        UserInteraction(app_user, {table}, None).trigger("rowClick", [flags, {"id": group.id}])
+
+    click(a)
+    click(c, ctrlKey=True)
+    assert {r["id"] for r in table.selected} == {a.id, c.id}
+
+    click(a, ctrlKey=True)  # 個別トグル(外す)
+    assert {r["id"] for r in table.selected} == {c.id}
+
+    click(a)
+    click(c, shiftKey=True)  # 範囲選択
+    assert {r["id"] for r in table.selected} == {a.id, b.id, c.id}

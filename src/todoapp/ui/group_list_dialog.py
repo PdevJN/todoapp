@@ -42,7 +42,7 @@ class GroupListDialog(DialogMixin):
                 .props("dense")
                 .classes(f"{FIT_TABLE_CLASS} w-full")
             )
-            self.table.on("rowClick", self._on_row_click, args=[[], ["id"]])
+            self.table.on("rowClick", self._on_row_click, args=[["ctrlKey", "metaKey", "shiftKey"], ["id"]])
             SortableTable(self.table, self._on_reorder)
             self.table.add_slot(
                 "body-cell-name",
@@ -92,6 +92,12 @@ class GroupListDialog(DialogMixin):
             )
         self._rendered_ids = [str(row["id"]) for row in rows]
         self.table.update_rows(rows, clear_selection=False)
+        # 削除・Undoで無くなったグループを選択から外し、表のチェックを選択状態に揃える
+        valid = set(self._rendered_ids)
+        self._state.select_groups(self._state.selected_group_ids & valid)
+        if self._state.selected_group_id not in valid:
+            self._state.select_group(None)
+        self.table.selected = [{"id": i} for i in self._rendered_ids if i in self._state.selected_group_ids]
 
     def _on_reorder(self, old_index: int, new_index: int) -> None:
         ids = self._rendered_ids
@@ -101,8 +107,6 @@ class GroupListDialog(DialogMixin):
 
     def _add_group(self) -> None:
         name = self._new_group_input.value.strip()
-        if not name:
-            return
         error = validate_group_name(name)
         if error is None and self._service.is_group_name_taken(name):
             error = "同じ名前のグループが既にあります"
@@ -116,14 +120,24 @@ class GroupListDialog(DialogMixin):
     def _on_select(self, e: TableSelectionEventArguments) -> None:
         ids = {row["id"] for row in e.selection}
         self._state.select_groups(ids)
-        if ids:
-            self._state.select_group(next(iter(ids)))
+        self._state.select_group(next(iter(ids)) if ids else None)
 
     def _on_row_click(self, e: GenericEventArguments) -> None:
+        flags = e.args[0] or {}
         group_id = e.args[1]["id"]
-        self._state.select_group(group_id)
-        self._state.select_groups({group_id})
-        self.table.selected = [{"id": group_id}]
+        ids = self._rendered_ids
+        anchor = self._state.selected_group_id
+        if flags.get("shiftKey") and anchor in ids:
+            low, high = sorted((ids.index(anchor), ids.index(group_id)))
+            selected = set(ids[low : high + 1])  # 範囲選択。起点は動かさない
+        elif flags.get("ctrlKey") or flags.get("metaKey"):
+            selected = self._state.selected_group_ids ^ {group_id}  # 個別トグル
+            self._state.select_group(group_id if group_id in selected else next(iter(selected), None))
+        else:
+            selected = {group_id}
+            self._state.select_group(group_id)
+        self._state.select_groups(selected)
+        self.table.selected = [{"id": i} for i in ids if i in selected]
 
     def select_all(self) -> None:
         self.table.selected = [{"id": group_id} for group_id in self._rendered_ids]

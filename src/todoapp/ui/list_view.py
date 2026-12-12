@@ -224,8 +224,9 @@ class ListView:
         schedule_filter = set(self._schedule_filter.value or [])
         anchor_filter_value = self._anchor_filter.value
         anchor_filter = date.fromisoformat(anchor_filter_value) if anchor_filter_value else None
+        groups_by_id = {g.id: g for g in self._service.groups}
         group_options = {_GROUP_ALL: "すべて", _GROUP_NONE: "グループなし"}
-        group_options.update({g.id: g.name for g in self._service.groups})
+        group_options.update({g.id: g.name for g in groups_by_id.values()})
         if self._group_filter.options != group_options:
             self._group_filter.set_options(group_options)
         if self._group_filter.value not in group_options:
@@ -242,7 +243,7 @@ class ListView:
             is_undecided = item.schedule_type is ScheduleType.UNDECIDED
             if anchor_filter is not None and not is_undecided and item.anchor_date != anchor_filter:
                 continue
-            group = self._service.group_for_item(item.id)
+            group = groups_by_id.get(item.group_id) if item.group_id else None
             if group_filter == _GROUP_NONE and group is not None:
                 continue
             if group_filter not in (_GROUP_ALL, _GROUP_NONE) and item.group_id != group_filter:

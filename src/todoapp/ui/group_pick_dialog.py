@@ -38,6 +38,11 @@ class GroupPickDialog(DialogMixin):
         self.dialog.open()
 
     def _assign(self, group_id: str | None) -> None:
+        if group_id is not None and not self._service.group_exists(group_id):
+            ui.notify("グループが見つかりません(別の画面で削除された可能性があります)", type="warning")
+            self.dialog.close()
+            self._refresh_all()
+            return
         self._service.set_items_group(self._item_ids, group_id)
         self.dialog.close()
         self._refresh_all()

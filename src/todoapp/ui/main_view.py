@@ -453,12 +453,11 @@ class MainView:
             with ui.badge(category_label).props(f"outline color={category_color}"):
                 if expired_mark and category is not None:
                     ui.tooltip(expired_category_tooltip(category))
-            group = self._service.group_for_item(item.id)
-            if group is not None:
+            summary = self._group_summaries.get(item.group_id) if item.group_id else None
+            if summary is not None:
+                group = summary.group
                 with ui.badge(group.name).props(f"color={group.color}").classes("ellipsis").style("max-width: 12rem"):
-                    summary = self._group_summaries.get(group.id)
-                    text = f"{group.name}\n{format_group_summary(summary)}" if summary else group.name
-                    ui.tooltip(text).style("white-space: pre-line")
+                    ui.tooltip(f"{group.name}\n{format_group_summary(summary)}").style("white-space: pre-line")
             skipped = is_skipped(item, view_date)
             name_classes = "font-medium"
             if is_done(item, view_date):

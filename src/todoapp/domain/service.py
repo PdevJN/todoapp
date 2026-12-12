@@ -819,6 +819,9 @@ class TodoService:
                 item.group_id = group_id
         self._save()
 
+    def group_exists(self, group_id: str) -> bool:
+        return any(g.id == group_id for g in self._data.groups)
+
     def group_for_item(self, item_id: str) -> Group | None:
         item = next((i for i in self._data.items if i.id == item_id), None)
         if item is None or item.group_id is None:
