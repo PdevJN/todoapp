@@ -6,7 +6,13 @@ from datetime import date, datetime, timedelta
 from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import Category, ExecutionRecord, expired_category_tooltip, is_category_expired
+from todoapp.domain.models import (
+    INTERRUPT_UNCLASSIFIED_LABEL,
+    Category,
+    ExecutionRecord,
+    expired_category_tooltip,
+    is_category_expired,
+)
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState
 from todoapp.ui.dialog_base import DialogMixin
@@ -46,8 +52,10 @@ class LogView(DialogMixin):
         state: AppState,
         open_timeline_edit: Callable[[str], None],
         next_workday: Callable[[date, int], date | None],
+        open_interrupt_assign: Callable[[str], None],
     ) -> None:
         self._next_workday = next_workday
+        self._open_interrupt_assign = open_interrupt_assign
         self._service = service
         self._state = state
         self._open_timeline_edit = open_timeline_edit
@@ -284,6 +292,11 @@ class LogView(DialogMixin):
                     )
                 if record.manual:
                     ui.badge("手動").props("color=red-2 text-color=red-10").classes("shrink-0")
+                if record.interrupt_kind is not None:
+                    kind_text = record.interrupt_kind or INTERRUPT_UNCLASSIFIED_LABEL
+                    ui.badge(kind_text).props("color=orange-2 text-color=orange-10").classes("shrink-0").mark(
+                        f"log-interrupt-badge-{record.id}"
+                    )
                 with ui.label(record.item_name).classes("font-medium truncate min-w-0"):
                     ui.tooltip(record.item_name)
             with ui.row().classes("items-center gap-1 no-wrap shrink-0 ml-auto"):
@@ -302,6 +315,12 @@ class LogView(DialogMixin):
                 edit_button.on("click.stop", lambda rid=record.id: self._open_timeline_edit(rid))
                 edit_button.set_enabled(record.end_time is not None)
                 edit_button.tooltip("カレンダーで時間を編集")
+                if record.interrupt_kind is not None:
+                    assign_button = ui.button(icon="call_split").props("flat dense round size=sm")
+                    assign_button.on("click.stop", lambda rid=record.id: self._open_interrupt_assign(rid))
+                    assign_button.set_enabled(record.end_time is not None)
+                    assign_button.tooltip("割り振り(種類・予定タスク)")
+                    assign_button.mark(f"log-interrupt-assign-{record.id}")
 
     def _render_category_row(
         self, category: Category | None, seconds: float, items: list[tuple[str, float, bool]]

@@ -39,6 +39,7 @@ from todoapp.ui.group_create_dialog import GroupCreateDialog
 from todoapp.ui.group_edit_dialog import GroupEditDialog
 from todoapp.ui.group_list_dialog import GroupListDialog
 from todoapp.ui.group_pick_dialog import GroupPickDialog
+from todoapp.ui.interrupt_dialog import InterruptDialog
 from todoapp.ui.help_dialog import HelpDialog
 from todoapp.ui.keyboard import SHORTCUT_KEYS, KeyboardController
 from todoapp.ui.link_template_dialog import LinkTemplateDialog
@@ -201,6 +202,16 @@ def build_app_ui(
     def _selected_item_ids() -> set[str]:
         return set(state.selected_item_ids) or ({state.selected_item_id} if state.selected_item_id else set())
 
+    def toggle_interrupt() -> None:
+        if service.is_interrupt_running():
+            record = service.stop_interrupt()
+            refresh_all()
+            if record is not None:
+                interrupt_dialog.open_for(record.id)
+        else:
+            service.start_interrupt()
+            refresh_all()
+
     def open_group_pick() -> None:
         ids = _selected_item_ids()
         if ids:
@@ -312,12 +323,14 @@ def build_app_ui(
         lambda: config.standard_work_hours,
         lambda: config.overtime_target_hours,
         holidays,
+        lambda: config.interrupt_kinds,
     )
     category_pick_dialog = CategoryPickDialog(service, refresh_all=refresh_all)
     group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)
     group_edit_dialog = GroupEditDialog(service, refresh_all=refresh_all, confirm_dialog=confirm_dialog)
     group_pick_dialog = GroupPickDialog(service, refresh_all=refresh_all)
     group_create_dialog = GroupCreateDialog(service, refresh_all=refresh_all)
+    interrupt_dialog = InterruptDialog(service, refresh_all=refresh_all, get_kinds=lambda: config.interrupt_kinds)
     help_dialog = HelpDialog()
 
     main_view = MainView(
@@ -368,6 +381,7 @@ def build_app_ui(
         state,
         open_timeline_edit=record_timeline_dialog.open_for,
         next_workday=lambda day, step: service.next_workday(day, step, holidays),
+        open_interrupt_assign=interrupt_dialog.open_for,
     )
     record_edit_dialog = RecordEditDialog(service, refresh_all=refresh_all)
     manual_record_dialog = ManualRecordDialog(
@@ -401,6 +415,7 @@ def build_app_ui(
     group_edit_dialog.build()
     group_pick_dialog.build()
     group_create_dialog.build()
+    interrupt_dialog.build()
     confirm_dialog.build()
     help_dialog.build()
     settings_dialog.build()
@@ -426,6 +441,7 @@ def build_app_ui(
         group_edit_dialog,
         group_pick_dialog,
         group_create_dialog,
+        interrupt_dialog,
         confirm_dialog,
         help_dialog,
         settings_dialog,
@@ -476,6 +492,7 @@ def build_app_ui(
         open_category_summary=category_summary_dialog.open,
         open_settings=settings_dialog.open,
         open_link_templates=link_template_dialog.open,
+        toggle_interrupt=toggle_interrupt,
         shift_view_date=main_view.shift_view_date,
         shift_log_date=log_view.shift_view_date,
         step_view_workday=main_view.step_view_workday,

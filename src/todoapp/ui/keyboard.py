@@ -13,7 +13,7 @@ from todoapp.ui.app_state import AppState, Screen
 # キー操作を追加したら、ここにも追加すること(test_keyboard.pyが登録漏れを検出する)
 SHORTCUT_KEYS = [
     "Escape", "Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-    "e", "c", "d", "S", "r", "R", "l", "L", "a", "g", "G", "T", "o", "u", "j", "k",
+    "e", "c", "d", "S", "r", "R", "l", "L", "a", "g", "G", "T", "o", "u", "i", "j", "k",
 ]  # fmt: skip
 
 
@@ -40,6 +40,7 @@ class KeyboardController:
         open_category_summary: Callable[[], None],
         open_settings: Callable[[], None],
         open_link_templates: Callable[[], None],
+        toggle_interrupt: Callable[[], None],
         shift_view_date: Callable[[int], None],
         shift_log_date: Callable[[int], None],
         step_view_workday: Callable[[int], None],
@@ -95,6 +96,7 @@ class KeyboardController:
         self._open_category_summary = open_category_summary
         self._open_settings = open_settings
         self._open_link_templates = open_link_templates
+        self._toggle_interrupt = toggle_interrupt
         self._shift_view_date = shift_view_date
         self._shift_log_date = shift_log_date
         self._step_view_workday = step_view_workday
@@ -258,6 +260,13 @@ class KeyboardController:
             self._open_settings()
         elif e.key == "u" and self._state.screen is Screen.MAIN and not self._is_dialog_open():
             self._open_link_templates()
+        elif (
+            e.key == "i"
+            and self._state.screen is Screen.MAIN
+            and not self._is_dialog_open()
+            and not self._state.is_read_only_view
+        ):
+            self._toggle_interrupt()
         elif e.key.delete or e.key.backspace:
             if self._is_category_list_open():
                 self._delete_selected_categories()

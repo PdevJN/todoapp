@@ -315,7 +315,9 @@ class MainView:
         self._watch_running()
         self._update_running_indicator()
         running = self._service.running_record()
-        self._check_over_estimate_alert(running.item_id if running is not None else None)
+        # 割り込みはアイテムを持たないため、見積り超過の判定の対象外
+        alert_target = running.item_id if running is not None and running.interrupt_kind is None else None
+        self._check_over_estimate_alert(alert_target)
         if running is None or self._elapsed_label is None:
             return
         if self._elapsed_item_id == running.item_id:

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from typing import Concatenate, NamedTuple, Protocol
 
 from todoapp.domain.models import (
+    INTERRUPT_NAME,
     MANUAL_ITEM_ID_PREFIX,
     REPEATING_SCHEDULES,
     UNCATEGORIZED_NAME,
@@ -98,6 +99,13 @@ class DifficultySummary(NamedTuple):
     cumulative_seconds: float
     gap_seconds: float | None
     estimated_count: int
+
+
+class InterruptTotals(NamedTuple):
+    """本日の割り込みの集計。`rows`は(種類名・件数・秒)で、`""`は未分類。`planned_seconds`は予定タスク(アイテムに紐づく記録)の秒。"""
+
+    rows: list[tuple[str, int, float]]
+    planned_seconds: float
 
 
 class GroupTotals(NamedTuple):
@@ -223,7 +231,7 @@ class TodoService:
             if item is not None:
                 record.item_name = item.name  # 名前変更は既存の記録の名前も揃える仕様なので、復元後も揃え直す
         running = self.running_record()
-        if running is not None:
+        if running is not None and running.interrupt_kind is None:
             item = items_by_id.get(running.item_id)
             today = self._clock().date()
             # アイテムが無い、または完了・スキップ・未定になった場合は、削除・完了・スキップと同じく記録を残して停止する
@@ -382,6 +390,58 @@ class TodoService:
         # 停止中の空白(スリープ等)を中断と取り違えないよう、開始時点から数え直す
         self._touch_alive(now, force=True)
 
+    def is_interrupt_running(self) -> bool:
+        running = self.running_record()
+        return running is not None and running.interrupt_kind is not None
+
+    def start_interrupt(self) -> ExecutionRecord:
+        """割り込みの計測を始める(実行中のアイテム・割り込みは先に停止する)。アイテムを持たない未分類の記録を作る。"""
+        self.stop_running()
+        now = self._clock()
+        record = ExecutionRecord(item_id="", item_name=INTERRUPT_NAME, start_time=now, manual=True, interrupt_kind="")
+        record.item_id = f"{MANUAL_ITEM_ID_PREFIX}{record.id}"
+        self._data.records.append(record)
+        self._save()
+        self._touch_alive(now, force=True)
+        return record
+
+    def stop_interrupt(self) -> ExecutionRecord | None:
+        """実行中の割り込みを停止して返す。実行中が割り込みでなければ何もしない。"""
+        running = self.running_record()
+        if running is None or running.interrupt_kind is None:
+            return None
+        self.stop_running()
+        return running
+
+    def _find_finished_interrupt(self, record_id: str) -> ExecutionRecord:
+        record = self._find_record(record_id)
+        if record.interrupt_kind is None:
+            raise ValueError("割り込みの記録ではありません")
+        if record.is_running:
+            raise ValueError("実行中の割り込みは割り振れません")
+        return record
+
+    def set_interrupt_kind(self, record_id: str, kind: str, category_id: str | None = None) -> None:
+        """終了した割り込みに種類とカテゴリ(未指定は`未定`)を付ける。名前も種類の名前にする(未分類は`割り込み`)。Undoの対象外。"""
+        record = self._find_finished_interrupt(record_id)
+        if category_id is not None:
+            self._find_category(category_id)  # 存在しなければ、何も変えずにKeyError
+        record.category_id = category_id
+        record.interrupt_kind = kind
+        record.item_name = kind or INTERRUPT_NAME
+        self._save()
+
+    def assign_interrupt_to_item(self, record_id: str, item_id: str) -> None:
+        """終了した割り込みを、アイテムの通常の記録へ付け替える(以後はそのアイテムの累積に入る)。Undoの対象外。"""
+        record = self._find_finished_interrupt(record_id)
+        item = self._find_item(item_id)
+        record.item_id = item.id
+        record.item_name = item.name
+        record.manual = False
+        record.interrupt_kind = None
+        record.category_id = None
+        self._save()
+
     def recover_interrupted(self) -> None:
         """前回の終了時に実行中のまま残った記録を、最後に動作していた時刻で停止する(起動時に1回呼ぶ)。"""
         running = self.running_record()
@@ -442,7 +502,14 @@ class TodoService:
             boundary = datetime.combine(record.start_time.date() + timedelta(days=1), time.min)
             if boundary >= until:
                 return record
-            rest = ExecutionRecord(item_id=record.item_id, item_name=record.item_name, start_time=boundary)
+            rest = ExecutionRecord(
+                item_id=record.item_id,
+                item_name=record.item_name,
+                start_time=boundary,
+                manual=record.manual,
+                category_id=record.category_id,
+                interrupt_kind=record.interrupt_kind,
+            )
             record.end_time = boundary
             self._data.records.insert(self._data.records.index(record) + 1, rest)
             record = rest
@@ -688,29 +755,31 @@ class TodoService:
         return sorted(todays, key=lambda r: r.start_time)
 
     def executed_task_names(self, day: date) -> list[str]:
-        """`day`に開始した記録のタスク名を、重複を除いて開始の早い順に返す(実行中・手動追加の記録を含む)。"""
+        """`day`に開始した記録のタスク名を、重複を除いて開始の早い順に返す(実行中・手動追加の記録を含む。割り込みは名前を持たないため除く)。"""
         names: list[str] = []
         for record in self.today_records(day):
-            if record.item_name not in names:
+            if record.interrupt_kind is None and record.item_name not in names:
                 names.append(record.item_name)
         return names
 
     def record_before(self, moment: datetime, window_minutes: int) -> ExecutionRecord | None:
-        """`moment`より前に終わった同じ日の記録のうち、終了が最も近く、`window_minutes`分以内のもの(実行中は現在までとみなす)。"""
+        """`moment`より前に終わった同じ日の記録のうち、終了が最も近く、`window_minutes`分以内のもの(実行中は現在までとみなす。割り込みは除く)。"""
         now = self._clock()
         window = timedelta(minutes=window_minutes)
         candidates = [
             r
             for r in self.today_records(moment.date())
-            if (r.end_time or now) <= moment and moment - (r.end_time or now) <= window
+            if r.interrupt_kind is None and (r.end_time or now) <= moment and moment - (r.end_time or now) <= window
         ]
         return max(candidates, key=lambda r: r.end_time or now, default=None)
 
     def record_after(self, moment: datetime, window_minutes: int) -> ExecutionRecord | None:
-        """`moment`より後に始まる同じ日の記録のうち、開始が最も近く、`window_minutes`分以内のもの。"""
+        """`moment`より後に始まる同じ日の記録のうち、開始が最も近く、`window_minutes`分以内のもの(割り込みは除く)。"""
         window = timedelta(minutes=window_minutes)
         candidates = [
-            r for r in self.today_records(moment.date()) if r.start_time >= moment and r.start_time - moment <= window
+            r
+            for r in self.today_records(moment.date())
+            if r.interrupt_kind is None and r.start_time >= moment and r.start_time - moment <= window
         ]
         return min(candidates, key=lambda r: r.start_time, default=None)
 
@@ -1085,6 +1154,24 @@ class TodoService:
         """新しく割り当てられるカテゴリ(登録順)。有効期限切れは除き、`keep_id`(現在の割り当て)だけは残す。"""
         today = self._clock().date()
         return [c for c in self._data.categories if c.id == keep_id or not is_category_expired(c, today)]
+
+    def interrupt_today_totals(self, today: date, kinds: Sequence[str]) -> InterruptTotals:
+        """本日の割り込みを種類ごとに集計する(`kinds`の順→未分類→一覧に無い種類の順)。予定タスクはアイテムに紐づく記録の合計。"""
+        now = self._clock()
+        counts: dict[str, int] = {kind: 0 for kind in kinds}
+        seconds: dict[str, float] = {kind: 0.0 for kind in kinds}
+        counts[""] = 0
+        seconds[""] = 0.0
+        planned = 0.0
+        for record in self._data.records:
+            if record.start_time.date() != today:
+                continue
+            if record.interrupt_kind is not None:
+                counts[record.interrupt_kind] = counts.get(record.interrupt_kind, 0) + 1
+                seconds[record.interrupt_kind] = seconds.get(record.interrupt_kind, 0.0) + record.elapsed_seconds(now)
+            elif not record.manual:
+                planned += record.elapsed_seconds(now)
+        return InterruptTotals([(kind, counts[kind], seconds[kind]) for kind in counts], planned)
 
     def category_today_totals(self, today: date) -> dict[str | None, float]:
         now = self._clock()
