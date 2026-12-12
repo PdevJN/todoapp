@@ -1,9 +1,9 @@
 from nicegui.testing import User
 
 from test.ui.harness import AppEnv, hides, make_item, press, select_tab, shows
-from todoapp.domain.models import Category, Group, ScheduleType
-from todoapp.domain.service import GroupSummary, ItemGapRow
-from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, gap_pie_data, group_pie_data, pie_chart_data
+from todoapp.domain.models import Category, Difficulty, Group, ScheduleType
+from todoapp.domain.service import DifficultySummary, GroupSummary, ItemGapRow
+from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, difficulty_pie_data, gap_pie_data, group_pie_data, pie_chart_data
 
 
 def test_pie_chart_data_uses_category_name_color_and_seconds() -> None:
@@ -152,3 +152,48 @@ async def test_group_tab_toggle_collapses_the_children(app_user: User, app_env: 
 
     app_user.find(marker="group-summary-toggle-a").click()
     await shows(app_user, "設計")
+
+
+def test_difficulty_pie_data_uses_accumulated_seconds_and_difficulty_colors() -> None:
+    summaries = [
+        DifficultySummary(Difficulty.EASY, 2, 3600, 1800.0, -1800.0, 1),
+        DifficultySummary(Difficulty.NORMAL, 0, None, 0.0, None, 0),
+        DifficultySummary(Difficulty.HARD, 1, None, 7200.0, None, 0),
+        DifficultySummary(None, 3, None, 600.0, None, 0),
+    ]
+
+    data = difficulty_pie_data(summaries)
+
+    assert [d["name"] for d in data] == ["易", "難", "未設定"]  # 0秒の難易度は含めない
+    assert [d["value"] for d in data] == [1800.0, 7200.0, 600.0]
+    assert data[0]["itemStyle"] == {"color": "#03a9f4"}
+    assert data[2]["itemStyle"] == {"color": UNCATEGORIZED_COLOR}
+    assert data[0]["tooltip"] == "易  累積 00:30:00・2件 / GAP -00:30:00"
+    assert data[1]["tooltip"] == "難  累積 02:00:00・1件 / GAP -"
+
+
+def test_difficulty_pie_data_is_empty_without_accumulated_time() -> None:
+    assert difficulty_pie_data([DifficultySummary(Difficulty.EASY, 1, None, 0.0, None, 0)]) == []
+
+
+async def test_difficulty_tab_shows_totals_per_difficulty(app_user: User, app_env: AppEnv) -> None:
+    easy = make_item("易しい", ScheduleType.ONE_TIME, estimate_hours=3.0, difficulty=Difficulty.EASY)
+    app_env.seed(items=[easy, make_item("難しい", ScheduleType.ONE_TIME, difficulty=Difficulty.HARD)])
+    await app_user.open("/")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+
+    select_tab(app_user, "難易度別")
+
+    await shows(app_user, "未設定")
+    await shows(app_user, "03:00:00")  # 易の見積り合計
+
+
+async def test_item_tab_shows_the_difficulty_column(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("難しい", ScheduleType.ONE_TIME, difficulty=Difficulty.HARD)])
+    await app_user.open("/")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+    select_tab(app_user, "アイテム別")
+
+    await shows(app_user, "難易度")
