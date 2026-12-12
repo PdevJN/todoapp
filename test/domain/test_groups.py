@@ -331,3 +331,35 @@ def test_summary_with_dangling_parent_is_top_level_and_dangling_item_group_is_ig
     [summary] = service.group_summaries()
 
     assert (summary.group.id, summary.depth, summary.parent_id, summary.item_count) == (orphan.id, 1, None, 0)
+
+
+def test_recent_groups_are_newest_first_unique_and_skip_deleted() -> None:
+    service = _service()
+    a, b, c = service.add_group("A"), service.add_group("B"), service.add_group("C")
+    items = [_item(service, name) for name in ("x", "y", "z", "w")]
+    service.set_items_group([items[0].id], a.id)
+    service.set_items_group([items[1].id], b.id)
+    service.set_items_group([items[2].id], c.id)
+    service.set_items_group([items[3].id], a.id)
+
+    assert [g.name for g in service.recent_groups()] == ["A", "C", "B"]
+    service.delete_groups([c.id])
+    assert [g.name for g in service.recent_groups()] == ["A", "B"]
+    assert [g.name for g in service.recent_groups(limit=1)] == ["A"]
+
+
+def test_clearing_the_group_does_not_touch_recent_groups() -> None:
+    service = _service()
+    a = service.add_group("A")
+    item = _item(service, "x")
+    service.set_items_group([item.id], a.id)
+    service.set_items_group([item.id], None)
+    assert [g.name for g in service.recent_groups()] == ["A"]
+
+
+def test_recent_groups_are_limited_to_five_by_default() -> None:
+    service = _service()
+    item = _item(service, "x")
+    for index in range(7):
+        service.set_items_group([item.id], service.add_group(f"G{index}").id)
+    assert [g.name for g in service.recent_groups()] == ["G6", "G5", "G4", "G3", "G2"]

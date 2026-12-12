@@ -154,6 +154,7 @@ class TodoService:
         self._alive_saved_at: datetime | None = None
         self._data = repository.load()
         self._history = UndoHistory()
+        self._recent_group_ids: list[str] = []  # 最近割り当てたグループ(メモリのみ)
         self._undo_depth = 0
 
     @property
@@ -892,7 +893,16 @@ class TodoService:
         for item in self._data.items:
             if item.id in ids:
                 item.group_id = group_id
+        if group_id is not None:
+            # 最近使ったグループ(メモリのみ。Undoの対象にしない)
+            self._recent_group_ids = [group_id] + [g for g in self._recent_group_ids if g != group_id]
+            del self._recent_group_ids[10:]
         self._save()
+
+    def recent_groups(self, limit: int = 5) -> list[Group]:
+        """直近に割り当てたグループ(新しい順・重複なし)。削除されたグループは出さない。"""
+        by_id = {g.id: g for g in self._data.groups}
+        return [by_id[gid] for gid in self._recent_group_ids if gid in by_id][:limit]
 
     def group_exists(self, group_id: str) -> bool:
         return any(g.id == group_id for g in self._data.groups)
