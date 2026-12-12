@@ -1576,7 +1576,7 @@ async def test_group_filter_resets_when_the_filtered_group_is_deleted(app_user: 
     [group_filter] = app_user.find(marker="list-group-filter").elements
     await _wait_until(lambda: group_filter.value == "__all__", "絞り込みが解除されません")
     await _wait_until(lambda: {r["name"] for r in table.rows} == {"A", "B"}, "一覧が全件に戻りません")
-
+```
 
 - [ ] **Step 2: 失敗を確認する**
 
