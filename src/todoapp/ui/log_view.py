@@ -356,11 +356,13 @@ class LogView(DialogMixin):
 
 
 def category_durations_text(totals: list[tuple[Category | None, float]]) -> str:
-    """登録済みカテゴリの経過時間(HH:MM)を画面の並び順に1行ずつ並べる(未定は含めない)。
+    """登録済みカテゴリの経過時間(HH:MM)を画面の並び順に1行ずつ並べる(未定と、コピーに含めない設定のカテゴリは含めない)。
 
     表示が`00:00`になる(記録が無い、または30秒未満の)カテゴリは、並びがずれないよう空行にする。
     """
-    durations = (format_hhmm(seconds) for category, seconds in totals if category is not None)
+    durations = (
+        format_hhmm(seconds) for category, seconds in totals if category is not None and not category.exclude_from_copy
+    )
     return "\n".join("" if duration == "00:00" else duration for duration in durations)
 
 

@@ -7,7 +7,7 @@ from datetime import date
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, DIFFICULTY_UNSET_LABEL, ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, DIFFICULTY_UNSET_LABEL, ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, divider_text_color, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
 from todoapp.ui.formatting import (
@@ -130,6 +130,9 @@ class ListView:
                         <q-badge v-if="props.row.difficulty_label" :color="props.row.difficulty_color">
                             {{ props.row.difficulty_label }}
                             <q-tooltip>難易度: {{ props.row.difficulty_label }}</q-tooltip>
+                        </q-badge>
+                        <q-badge v-if="props.row.divider_color" class="text-black" :style="{backgroundColor: props.row.divider_color, color: props.row.divider_text_color, border: '1px solid rgba(0,0,0,.3)'}">
+                            区切り
                         </q-badge>
                         <q-btn v-if="props.row.links.length" flat dense round size="sm" icon="link"
                                @click.stop="props.row.links.length === 1 && $parent.$emit('openLink', {id: props.row.id, link: props.row.links[0].id})">
@@ -296,6 +299,8 @@ class ListView:
                     "remaining": format_duration(remaining) if item.estimate_hours > 0 else "-",
                     "group_label": group.name if group else "",
                     "group_color": group.color if group else "grey",
+                    "divider_color": item.divider_color or "",
+                    "divider_text_color": divider_text_color(item.divider_color) if item.divider_color else "",
                     "difficulty_label": DIFFICULTY_LABELS[item.difficulty] if item.difficulty is not None else "",
                     "difficulty_color": DIFFICULTY_COLORS[item.difficulty] if item.difficulty is not None else "grey",
                     "category_label": category.name if category else "未定",

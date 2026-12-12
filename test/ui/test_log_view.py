@@ -57,6 +57,15 @@ def test_category_durations_text_excludes_uncategorized() -> None:
     assert text == "00:01"
 
 
+def test_category_durations_text_skips_categories_excluded_from_copy() -> None:
+    # 「コピーに含めない」カテゴリは、空行も残さず行ごと出さない
+    work = Category(name="仕事")
+    rest = Category(name="休憩", exclude_from_copy=True)
+    sales = Category(name="営業")
+
+    assert category_durations_text([(work, 3600), (rest, 1800), (sales, 0)]) == "01:00\n"
+
+
 def test_category_durations_text_is_empty_without_categories() -> None:
     assert category_durations_text([(None, 1800)]) == ""
 
