@@ -13,6 +13,7 @@ class FullCalendar(ui.element, component='fullcalendar.js'):
         on_click: Callable | None = None,
         on_change: Callable | None = None,
         on_contextmenu: Callable | None = None,
+        on_slot_dblclick: Callable | None = None,
     ) -> None:
         """FullCalendar
 
@@ -26,6 +27,8 @@ class FullCalendar(ui.element, component='fullcalendar.js'):
             The dragged position is reverted on the client, so the callback must update `events` to move it.
         :param on_contextmenu: callback that is called when an event with `extendedProps.manual` is right-clicked.
             `e.args` is `{"id", "x", "y"}` with the client position of the click.
+        :param on_slot_dblclick: callback that is called when an empty time slot of a timeGrid view is double-clicked.
+            `e.args` is `{"start"}`, the local ISO time at the clicked position (to the minute).
         """
         super().__init__()
         self.add_resource(Path(__file__).parent / 'lib')
@@ -38,6 +41,8 @@ class FullCalendar(ui.element, component='fullcalendar.js'):
             self.on('event_change', lambda e: events.handle_event(on_change, e))
         if on_contextmenu:
             self.on('event_contextmenu', lambda e: events.handle_event(on_contextmenu, e))
+        if on_slot_dblclick:
+            self.on('slot_dblclick', lambda e: events.handle_event(on_slot_dblclick, e))
 
     def add_event(self, title: str, start: str, end: str, **kwargs) -> None:
         """Add an event to the calendar.

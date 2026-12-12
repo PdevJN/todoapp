@@ -12,7 +12,7 @@ def _view(tmp_path: Path) -> tuple[CalendarView, TodoService]:
     view = CalendarView(
         service,
         open_record_edit_dialog=lambda _record_id: None,
-        open_manual_record_dialog=lambda _day: None,
+        open_manual_record_dialog=lambda _day, _start: None,
         initial_week_start="sunday",
         on_week_start_change=lambda _week_start: None,
         holidays={},
@@ -113,3 +113,28 @@ def test_category_menu_entries_empty_for_normal_record(tmp_path: Path) -> None:
     service.stop_running()
 
     assert view.category_menu_entries(service.records[0].id) == []
+
+
+def test_slot_double_click_opens_the_manual_dialog_with_the_clicked_time(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    opened: list[tuple[date, datetime | None]] = []
+    view, _ = _view(tmp_path)
+    view._open_manual_record_dialog = lambda day, start: opened.append((day, start))  # noqa: SLF001
+
+    view._on_slot_dblclick(SimpleNamespace(args={"start": "2026-12-16T10:20:00"}))  # type: ignore[arg-type]  # noqa: SLF001
+
+    assert opened == [(date(2026, 12, 16), datetime(2026, 12, 16, 10, 20))]
+
+
+def test_slot_double_click_with_a_broken_payload_does_nothing(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    opened: list[object] = []
+    view, _ = _view(tmp_path)
+    view._open_manual_record_dialog = lambda day, start: opened.append(day)  # noqa: SLF001
+
+    view._on_slot_dblclick(SimpleNamespace(args={"start": "xx"}))  # type: ignore[arg-type]  # noqa: SLF001
+    view._on_slot_dblclick(SimpleNamespace(args={}))  # type: ignore[arg-type]  # noqa: SLF001
+
+    assert opened == []

@@ -41,7 +41,7 @@ class CalendarView(DialogMixin):
         self,
         service: TodoService,
         open_record_edit_dialog: Callable[[str], None],
-        open_manual_record_dialog: Callable[[date], None],
+        open_manual_record_dialog: Callable[[date, datetime | None], None],
         initial_week_start: WeekStart,
         on_week_start_change: Callable[[WeekStart], None],
         holidays: dict[date, str],
@@ -118,6 +118,7 @@ class CalendarView(DialogMixin):
                     },
                     on_click=self._on_event_click,
                     on_contextmenu=self._on_event_contextmenu,
+                    on_slot_dblclick=self._on_slot_dblclick,
                 ).classes("w-full")
             # 手動記録の右クリックで、クリック位置にカテゴリ変更メニューを開く(中身は開くたびに作り直す)。
             # QMenuは親要素を基準に開くため、クリック位置へ動かす大きさ0の固定要素を親にする
@@ -147,7 +148,7 @@ class CalendarView(DialogMixin):
         self._on_week_start_change(self._week_start)
 
     def _on_add_click(self) -> None:
-        self._open_manual_record_dialog(date.today())
+        self._open_manual_record_dialog(date.today(), None)
 
     def _on_refresh_holidays(self) -> None:
         if self._refresh_holidays():
@@ -194,6 +195,14 @@ class CalendarView(DialogMixin):
         record_id = e.args.get("info", {}).get("event", {}).get("id")
         if record_id:
             self._open_record_edit_dialog(record_id)
+
+    def _on_slot_dblclick(self, e: GenericEventArguments) -> None:
+        """日・週表示の空き枠のダブルクリック。その時刻を開始にして、手動記録の追加フォームを開く。"""
+        try:
+            start = datetime.fromisoformat(e.args["start"])
+        except (KeyError, TypeError, ValueError):
+            return
+        self._open_manual_record_dialog(start.date(), start)
 
     def category_menu_entries(self, record_id: str) -> list[CategoryMenuEntry]:
         """手動記録の右クリックメニューに並べる、`未定`+登録済みカテゴリ。通常の記録は空。"""

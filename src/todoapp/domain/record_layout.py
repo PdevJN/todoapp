@@ -127,3 +127,20 @@ def snap_end_out(value: datetime, others: Sequence[Interval]) -> datetime:
                 value = _floor_second(other_start)
                 changed = True
     return value
+
+
+DEFAULT_NEW_RECORD_MINUTES = 30
+
+
+def default_new_record_range(start: datetime, others: Sequence[Interval]) -> Interval:
+    """カレンダーの空き枠から手動記録を作るときの、開始・終了の初期値。
+
+    開始は`start`(既存の記録の中なら、その終了へ寄せる)。終了は、開始から30分後と、
+    開始より後で最も近い記録の開始と、その日の終わり(24:00)のうち最も早い時刻とする。
+    """
+    start = truncate_to_minute(snap_start_out(start, others))
+    end = min(start + timedelta(minutes=DEFAULT_NEW_RECORD_MINUTES), _day_bounds(start.date())[1])
+    later_starts = [other_start for other_start, _ in others if start < other_start < end]
+    if later_starts:
+        end = min(later_starts)
+    return start, end
