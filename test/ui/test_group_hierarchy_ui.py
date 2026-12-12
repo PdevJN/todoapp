@@ -7,6 +7,7 @@ from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
 from test.ui.harness import AppEnv, _wait_until, click_displayed, hides, make_item, press, set_value, shows
+from test.ui.test_app_flows import _drop_row
 from todoapp.domain.models import Group
 
 
@@ -88,3 +89,57 @@ async def test_delete_confirmation_mentions_children_and_items(app_user: User, a
 
     await shows(app_user, "子グループ1件は1つ上の階層へ移ります")
     await shows(app_user, "アイテム1件はグループなしに戻ります")
+
+
+def _tree() -> list[Group]:
+    a = Group(name="A社案件", id="a")
+    return [a, Group(name="設計", id="b", parent_id="a"), Group(name="製造", id="c", parent_id="a"), Group(name="B社案件", id="d")]
+
+
+async def test_group_list_shows_the_tree_with_rolled_up_totals(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(
+        items=[make_item("x", estimate_hours=1.0, group_id="b"), make_item("y", estimate_hours=2.0, group_id="c")],
+        groups=_tree(),
+    )
+    await _open_list(app_user)
+
+    rows = {r["id"]: r for r in _rows(app_user)}
+    assert [r["id"] for r in _rows(app_user)] == ["a", "b", "c", "d"]
+    assert (rows["a"]["depth"], rows["b"]["depth"]) == (1, 2)
+    assert rows["a"]["count"] == 2 and rows["a"]["estimate"] == "03:00:00"
+    assert rows["a"]["has_children"] is True and rows["d"]["has_children"] is False
+
+
+async def test_toggle_collapses_and_expands_children(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(groups=_tree())
+    await _open_list(app_user)
+
+    UserInteraction(app_user, {_group_table(app_user)}, None).trigger("toggle", "a")
+    await _wait_until(lambda: [r["id"] for r in _rows(app_user)] == ["a", "d"], "子の行が閉じません")
+    assert _rows(app_user)[0]["collapsed"] is True
+
+    UserInteraction(app_user, {_group_table(app_user)}, None).trigger("toggle", "a")
+    await _wait_until(lambda: len(_rows(app_user)) == 4, "子の行が開きません")
+
+
+async def test_adding_from_the_list_creates_a_top_level_group(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(groups=_tree())
+    await _open_list(app_user)
+
+    app_user.find(content="新しいグループ名").type("C社案件").trigger("keydown.enter.exact")
+
+    await _wait_until(lambda: len(_rows(app_user)) == 5, "グループが追加されません")
+    assert [(g.name, g.parent_id) for g in app_env.todos().groups][-1] == ("C社案件", None)
+
+
+async def test_dropping_among_siblings_reorders_but_other_parents_are_ignored(
+    app_user: User, app_env: AppEnv
+) -> None:
+    app_env.seed(groups=_tree())
+    await _open_list(app_user)
+
+    _drop_row(app_user, column="count", fixed_rows=0, old_index=1, new_index=2)
+    await _wait_until(lambda: [g.id for g in app_env.todos().groups] == ["a", "c", "b", "d"], "兄弟の並び替えができません")
+
+    _drop_row(app_user, column="count", fixed_rows=0, old_index=0, new_index=1)
+    assert [g.id for g in app_env.todos().groups] == ["a", "c", "b", "d"]
