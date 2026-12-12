@@ -1,5 +1,7 @@
 """アイテムへのグループの割り当て(編集フォームの選択欄・`a`キーのダイアログ)。"""
 
+from typing import Any, cast
+
 from nicegui import ui
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
@@ -142,7 +144,7 @@ async def test_edit_form_can_create_a_group_and_selects_it(app_user: User, app_e
     [group] = app_env.todos().groups  # グループはその場で作られる
     assert group.name == "ここで作る"
     [select] = app_user.find(marker="edit-group").elements
-    assert select.value == group.id
+    assert cast(Any, select).value == group.id
     click_displayed(app_user, "保存")
     await hides(app_user, "アイテムの編集")
     assert app_env.todos().items[0].group_id == group.id
@@ -192,7 +194,7 @@ def _tree_groups() -> list[Group]:
     ]
 
 
-async def _open_pick(app_user: User, app_env: AppEnv, **item_kwargs: str | None) -> None:
+async def _open_pick(app_user: User, app_env: AppEnv, **item_kwargs: Any) -> None:
     app_env.seed(items=[make_item("画面A", **item_kwargs)], groups=_tree_groups())
     await app_user.open("/")
     click_row(app_user, "画面A")
@@ -313,3 +315,37 @@ async def test_edit_form_can_assign_a_nested_group(app_user: User, app_env: AppE
 
     await hides(app_user, "アイテムの編集")
     assert app_env.todos().items[0].group_id == "c"
+
+
+async def test_pick_dialog_creates_a_path_and_assigns_the_leaf(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("画面A")])
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+
+    app_user.find(content="追加して割り当て").type("A社 / 設計").trigger("keydown.enter.exact")
+
+    await hides(app_user, "グループを選択")
+    data = app_env.todos()
+    leaf = next(g for g in data.groups if g.name == "設計")
+    assert leaf.parent_id == next(g.id for g in data.groups if g.name == "A社")
+    assert data.items[0].group_id == leaf.id
+
+
+async def test_edit_form_create_dialog_accepts_a_path(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("画面A")])
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "e")
+    await shows(app_user, "アイテムの編集")
+
+    click_displayed(app_user, "新規グループ")
+    await shows(app_user, "グループを作成")
+    set_value(app_user, "group-create-input", "A社 / 設計")
+    click_displayed(app_user, "作成して選択")
+    await hides(app_user, "グループを作成")
+
+    leaf = next(g for g in app_env.todos().groups if g.name == "設計")
+    [select] = app_user.find(marker="edit-group").elements
+    assert cast(Any, select).value == leaf.id

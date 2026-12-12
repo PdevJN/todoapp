@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from todoapp import main
+import todoapp.main as main
 from todoapp.domain.models import AppData, ExecutionRecord, ScheduleType, TodoItem
 from todoapp.repository.alive_repository import AliveRepository
 from todoapp.repository.json_repository import JsonTodoRepository

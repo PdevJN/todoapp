@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from collections import Counter
 from datetime import date
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, group_descendant_ids, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
+from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
 from todoapp.ui.formatting import (
@@ -226,7 +227,12 @@ class ListView:
         anchor_filter = date.fromisoformat(anchor_filter_value) if anchor_filter_value else None
         groups_by_id = {g.id: g for g in self._service.groups}
         group_options = {_GROUP_ALL: "すべて", _GROUP_NONE: "グループなし"}
-        group_options.update({g.id: "　" * (depth - 1) + g.name for g, depth in ordered_groups(self._service.groups)})
+        ordered = ordered_groups(self._service.groups)
+        name_counts = Counter(g.name for g, _ in ordered)
+        for g, depth in ordered:
+            label = "　" * (depth - 1) + g.name
+            # 同名のグループは、親を辿ったパスを添えて見分けられるようにする
+            group_options[g.id] = f"{label}({group_path_text(self._service.groups, g.id)})" if name_counts[g.name] > 1 else label
         if self._group_filter.options != group_options:
             self._group_filter.set_options(group_options)
         if self._group_filter.value not in group_options:

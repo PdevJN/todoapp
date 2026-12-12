@@ -7,6 +7,7 @@ from nicegui import ui
 from todoapp.domain.models import (
     CATEGORY_COLORS,
     GROUP_NAME_MAX_LENGTH,
+    group_path_text,
     selectable_group_parents,
     validate_group_name,
     validate_group_parent,
@@ -61,6 +62,9 @@ class GroupEditDialog(DialogMixin):
         options.update(
             {g.id: "　" * (depth - 1) + g.name for g, depth in selectable_group_parents(self._service.groups, group_id)}
         )
+        if group.parent_id is not None and group.parent_id not in options and any(g.id == group.parent_id for g in self._service.groups):
+            # 階層の上限を超えた保存データでも、今の親を「なし」と偽らず表示する
+            options[group.parent_id] = group_path_text(self._service.groups, group.parent_id)
         self._parent_select.set_options(options, value=group.parent_id if group.parent_id in options else None)
         self._select_color(group.color)
         self.dialog.open()
@@ -80,9 +84,9 @@ class GroupEditDialog(DialogMixin):
         name = self._name_input.value.strip()
         parent_id = self._parent_select.value
         error = validate_group_name(name)
-        if error is None:
-            error = validate_group_parent(self._service.groups, self._group_id, parent_id)
         current = next((g for g in self._service.groups if g.id == self._group_id), None)
+        if error is None and (current is None or current.parent_id != parent_id):
+            error = validate_group_parent(self._service.groups, self._group_id, parent_id)
         # 名前も親も変えない保存では、既にある同名の兄弟(親の削除の繰り上げで生まれる)を理由に止めない
         unchanged = current is not None and current.name == name and current.parent_id == parent_id
         if error is None and not unchanged and self._service.is_group_name_taken(name, parent_id, exclude_id=self._group_id):

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from nicegui import ui
 from nicegui.testing import User
@@ -178,7 +178,7 @@ def set_value(user: User, marker: str, value: Any) -> None:
     [element] = user.find(marker=marker).elements
     assert user.client is not None
     with user.client:
-        element.value = value
+        cast(Any, element).value = value
 
 
 def input_value(interaction: UserInteraction[Any]) -> str:

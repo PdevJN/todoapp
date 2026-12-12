@@ -200,6 +200,7 @@ def test_save_then_load_roundtrips_over_estimate_sound(tmp_path: Path) -> None:
 
 def test_load_falls_back_to_enabled_for_invalid_over_estimate_sound(tmp_path: Path) -> None:
     path = tmp_path / "config.json"
+    invalid: object
     for invalid in ("no", 0, None, []):
         path.write_text(json.dumps({"over_estimate_sound": invalid}), encoding="utf-8")
         assert ConfigRepository(path=path).load().over_estimate_sound is True

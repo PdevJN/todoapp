@@ -118,12 +118,12 @@ async def test_month_mode_starts_from_this_month_and_moves_with_arrows(app_user:
     select_tab(app_user, "稼働集計")
     today = date.today()
     [month_label] = _marked(app_user, "work-month-label")
-    assert month_label.text == f"{today.year}年{today.month}月"
+    assert month_label.text == f"{today.year}年{today.month}月"  # type: ignore[attr-defined]
 
     app_user.find(marker="work-prev-month").click()
 
     previous = today.replace(day=1) - timedelta(days=1)
-    assert month_label.text == f"{previous.year}年{previous.month}月"
+    assert month_label.text == f"{previous.year}年{previous.month}月"  # type: ignore[attr-defined]
 
 
 async def test_month_mode_labels_in_progress_month_as_balance_and_finished_month_as_overtime(
@@ -165,9 +165,9 @@ async def test_period_shows_monthly_breakdown_and_uncolored_total(app_user: User
     [august] = _marked(app_user, "work-month-2026-08")
     [september] = _marked(app_user, "work-month-2026-09")
     [total] = _marked(app_user, "work-month-total")
-    assert august.text == "+72:00" and "text-red-600" in august.classes  # 目標20時間を上回る
-    assert september.text == "-32:00" and "text-green-600" in september.classes
-    assert total.text == "+40:00"  # 通算 = 240 - 25日 × 8時間
+    assert august.text == "+72:00" and "text-red-600" in august.classes  # type: ignore[attr-defined]  # 目標20時間を上回る
+    assert september.text == "-32:00" and "text-green-600" in september.classes  # type: ignore[attr-defined]
+    assert total.text == "+40:00"  # type: ignore[attr-defined]  # 通算 = 240 - 25日 × 8時間
     assert "text-red-600" not in total.classes and "text-green-600" not in total.classes  # 通算は色なし
 
 
@@ -238,13 +238,13 @@ async def test_recent_months_table_shows_rows_average_max_min(app_user: User, ap
     actual_overtime = 10 * 3600 - len(weekdays) * 8 * 3600  # 稼働日分の標準労働時間に届かずマイナス
     assert actual_overtime < 0
     [last_overtime] = _marked(app_user, f"recent-month-{year}-{month:02d}")
-    assert last_overtime.text == "00:00"  # マイナスは0として表示する
+    assert last_overtime.text == "00:00"  # type: ignore[attr-defined]  # マイナスは0として表示する
     tooltips = [c for c in last_overtime.default_slot.children if isinstance(c, ui.tooltip)]
     assert [t.text for t in tooltips] == [f"実際の値 {format_signed_hhmm(actual_overtime)}"]
     for marker in ("recent-avg", "recent-max", "recent-min"):
         assert len(_marked(app_user, marker)) == 1
     [maximum] = _marked(app_user, "recent-max")
-    assert maximum.text == "00:00"  # 全月がマイナス(0扱い)なので、最大は同値の古い月
+    assert maximum.text == "00:00"  # type: ignore[attr-defined]  # 全月がマイナス(0扱い)なので、最大は同値の古い月
 
 
 async def test_recent_months_follow_the_displayed_month(app_user: User, app_env: AppEnv) -> None:

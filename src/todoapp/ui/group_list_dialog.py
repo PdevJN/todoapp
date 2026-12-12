@@ -5,12 +5,12 @@ from collections.abc import Callable
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import GROUP_NAME_MAX_LENGTH, group_parent_id
+from todoapp.domain.models import GROUP_PATH_INPUT_MAX_LENGTH, group_parent_id
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import format_duration, format_group_remaining
-from todoapp.ui.group_name_check import check_new_group_name
+from todoapp.ui.group_name_check import GROUP_PATH_HINT, check_new_group_path
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 from todoapp.ui.table_layout import FIT_TABLE_CLASS, FIT_TABLE_CSS, fixed_width
 from todoapp.ui.vendor.sortable_table.sortable_table import SortableTable
@@ -74,8 +74,9 @@ class GroupListDialog(DialogMixin):
                 """,
             )
             self._new_group_input = ui.input(placeholder="新しいグループ名を入力してEnter").props(
-                f"maxlength={GROUP_NAME_MAX_LENGTH}"
+                f"maxlength={GROUP_PATH_INPUT_MAX_LENGTH}"
             ).classes("w-full")
+            ui.label(GROUP_PATH_HINT).classes("text-xs text-grey-7")
             self._new_group_input.on("keydown.enter.exact", self._add_group, js_handler=IME_SAFE_ENTER_HANDLER)
             ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
 
@@ -152,12 +153,11 @@ class GroupListDialog(DialogMixin):
         self._refresh_all()
 
     def _add_group(self) -> None:
-        name = self._new_group_input.value.strip()
-        error = check_new_group_name(self._service, name)
+        names, error = check_new_group_path(self._service, self._new_group_input.value)
         if error is not None:
             ui.notify(error, type="warning")
             return
-        self._service.add_group(name)
+        self._service.add_group_path(names)
         self._new_group_input.value = ""
         self._refresh_all()
 
