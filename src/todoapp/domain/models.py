@@ -748,6 +748,27 @@ def is_skipped(item: TodoItem, today: date) -> bool:
     return item.schedule_type in REPEATING_SCHEDULES and item.skip_date == today
 
 
+# 休憩の必要最低時間(労働時間との関係)。作業時間の合計が6時間ちょうどまでは不要、6時間1秒〜8時間は45分、8時間1秒以上は60分
+BREAK_THRESHOLD_SHORT_SECONDS = 6 * 3600
+BREAK_THRESHOLD_LONG_SECONDS = 8 * 3600
+BREAK_SHORT_SECONDS = 45 * 60
+BREAK_LONG_SECONDS = 60 * 60
+
+
+def required_break_seconds(work_seconds: float) -> int:
+    """作業時間の合計から、必要な休憩の最低時間(秒)を返す。6時間・8時間ちょうどは下の区分に含める。"""
+    if work_seconds > BREAK_THRESHOLD_LONG_SECONDS:
+        return BREAK_LONG_SECONDS
+    if work_seconds > BREAK_THRESHOLD_SHORT_SECONDS:
+        return BREAK_SHORT_SECONDS
+    return 0
+
+
+def is_break_item(item: TodoItem | None, category: Category | None) -> bool:
+    """休憩のアイテムか。区切り、または`経過時間のコピーに含めない`カテゴリのアイテム。"""
+    return (item is not None and is_divider(item)) or (category is not None and category.exclude_from_copy)
+
+
 def needs_estimate(item: TodoItem, today: date) -> bool:
     """見積りの付け忘れか。見積り・本日の見積りとも未設定で、完了・スキップ・区切り・未定・終了日経過のいずれでもないアイテム。"""
     return (

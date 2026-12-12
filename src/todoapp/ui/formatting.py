@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
 
 from todoapp.domain.models import REPEATING_SCHEDULES, NthWeekday, ScheduleType, TodoItem, next_due_dates
 from todoapp.domain.service import GroupSummary
@@ -81,6 +81,13 @@ def format_work_balance(standard_work_hours: float, planned_seconds: float) -> t
     if balance_seconds < 0:
         return f"超過 {text}", True
     return f"残り {text}", False
+
+
+def format_projected_end(now: datetime, remaining_seconds: float) -> str:
+    """今日の残りを全部行った場合の終了予定時刻の表示。日をまたぐ場合は`翌`を付ける(分未満は四捨五入)。"""
+    end = now + timedelta(seconds=round(remaining_seconds / 60) * 60)
+    prefix = "" if end.date() == now.date() else "翌" if (end.date() - now.date()).days == 1 else f"{(end.date() - now.date()).days}日後 "
+    return f"終了予定 {prefix}{end:%H:%M}"
 
 
 def format_gap(gap_seconds: float | None) -> str:
