@@ -10,6 +10,8 @@ from todoapp.domain.models import (
     Group,
     REPEATING_SCHEDULES,
     ScheduleType,
+    group_path_text,
+    ordered_groups,
     today_estimate_seconds,
     validate_end_date,
     validate_item_name,
@@ -115,7 +117,7 @@ class EditDialog(DialogMixin):
             )
             with ui.row().classes("w-full items-center no-wrap gap-2"):
                 self._group_select = (
-                    ui.select({None: "グループなし"}, label="グループ", value=None)
+                    ui.select({None: "グループなし"}, label="グループ(入力で絞り込み)", value=None, with_input=True)
                     .classes("flex-grow")
                     .mark("edit-group")
                 )
@@ -158,9 +160,15 @@ class EditDialog(DialogMixin):
         self.dialog.open()
 
     def _set_group_options(self, selected: str | None) -> None:
+        groups = self._service.groups
         options: dict[str | None, str] = {None: "グループなし"}
-        options.update({g.id: g.name for g in self._service.groups})
-        self._group_select.set_options(options, value=selected)
+        # ラベルはパス全体(親の名前でも絞り込める)。最近使ったグループを先頭へ移す(重複させない)
+        for group in self._service.recent_groups():
+            options[group.id] = group_path_text(groups, group.id)
+        for group, _ in ordered_groups(groups):
+            if group.id not in options:
+                options[group.id] = group_path_text(groups, group.id)
+        self._group_select.set_options(options, value=selected if selected in options else None)
 
     def _on_group_created(self, group: Group) -> None:
         self._set_group_options(group.id)  # 作ったグループを、このフォームで選択済みにする

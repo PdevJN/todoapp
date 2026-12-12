@@ -276,3 +276,40 @@ async def test_recent_group_that_was_deleted_is_not_listed(app_user: User, app_e
     await press(app_user, "a")
     await shows(app_user, "グループを選択")
     await hides(app_user, "A社案件 / 製造")
+
+
+async def test_edit_form_options_are_paths_with_recent_first(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("画面A"), make_item("画面B")], groups=_tree_groups())
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+    click_displayed(app_user, "製造")
+    await hides(app_user, "グループを選択")
+
+    click_row(app_user, "画面B")
+    await press(app_user, "e")
+    await shows(app_user, "アイテムの編集")
+
+    [select] = app_user.find(marker="edit-group").elements
+    assert isinstance(select, ui.select)
+    labels = list(select.options.values()) if isinstance(select.options, dict) else []
+    assert labels[0] == "グループなし"
+    assert labels[1] == "A社案件 / 製造"
+    assert labels.count("A社案件 / 製造") == 1
+    assert "A社案件 / テスト設計 / ログイン画面" in labels
+    assert "use-input" in select.props
+
+
+async def test_edit_form_can_assign_a_nested_group(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("画面A")], groups=_tree_groups())
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "e")
+    await shows(app_user, "アイテムの編集")
+
+    set_value(app_user, "edit-group", "c")
+    click_displayed(app_user, "保存")
+
+    await hides(app_user, "アイテムの編集")
+    assert app_env.todos().items[0].group_id == "c"
