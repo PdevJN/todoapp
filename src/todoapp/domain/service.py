@@ -416,7 +416,7 @@ class TodoService:
 
     def _find_finished_interrupt(self, record_id: str) -> ExecutionRecord:
         record = self._find_record(record_id)
-        if record.interrupt_kind is None:
+        if record.interrupt_kind is None and not record.from_interrupt:
             raise ValueError("割り込みの記録ではありません")
         if record.is_running:
             raise ValueError("実行中の割り込みは割り振れません")
@@ -427,6 +427,10 @@ class TodoService:
         record = self._find_finished_interrupt(record_id)
         if category_id is not None:
             self._find_category(category_id)  # 存在しなければ、何も変えずにKeyError
+        # 予定タスクへ付け替え済みの記録は、割り込みの記録へ戻す(アイテムの累積から外れる)
+        record.item_id = f"{MANUAL_ITEM_ID_PREFIX}{record.id}"
+        record.manual = True
+        record.from_interrupt = False
         record.category_id = category_id
         record.interrupt_kind = kind
         record.item_name = kind or INTERRUPT_NAME
@@ -441,6 +445,7 @@ class TodoService:
         record.manual = False
         record.interrupt_kind = None
         record.category_id = None
+        record.from_interrupt = True  # 付け替え後も、割り込みから来た記録だと分かるように残す
         self._save()
 
     def recover_interrupted(self) -> None:
@@ -510,6 +515,7 @@ class TodoService:
                 manual=record.manual,
                 category_id=record.category_id,
                 interrupt_kind=record.interrupt_kind,
+                from_interrupt=record.from_interrupt,
             )
             record.end_time = boundary
             self._data.records.insert(self._data.records.index(record) + 1, rest)

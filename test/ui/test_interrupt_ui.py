@@ -225,3 +225,72 @@ async def test_dialog_rows_show_the_category_and_group_to_tell_same_names_apart(
     assert cast(Any, category_b).text == "未定"
     with pytest.raises(AssertionError):  # グループなしのアイテムには、グループのバッジを出さない
         app_user.find(marker=f"interrupt-item-group-{b.id}").elements
+
+
+# --- 付け替え後の再割り振り -------------------------------------------------------------------
+
+
+def _assigned_record(item_id: str, item_name: str) -> ExecutionRecord:
+    record = _interrupt_record()
+    record.item_id = item_id
+    record.item_name = item_name
+    record.manual = False
+    record.interrupt_kind = None
+    record.from_interrupt = True
+    return record
+
+
+async def test_log_marks_an_assigned_record_and_offers_the_assign_button(app_user: User, app_env: AppEnv) -> None:
+    item = make_item("設計", ScheduleType.ONE_TIME, done_date=date.today())
+    assigned = _assigned_record(item.id, item.name)
+    app_env.seed(items=[item], records=[assigned])
+    await _open_log(app_user)
+
+    [badge] = app_user.find(marker=f"log-from-interrupt-badge-{assigned.id}").elements
+    assert cast(Any, badge).text == "割り込み"
+    [button] = app_user.find(marker=f"log-interrupt-assign-{assigned.id}").elements
+    assert cast(Any, button).enabled
+
+
+async def test_log_has_no_assign_button_for_a_plain_record(app_user: User, app_env: AppEnv) -> None:
+    item = make_item("設計", ScheduleType.ONE_TIME, done_date=date.today())
+    plain = _assigned_record(item.id, item.name)
+    plain.from_interrupt = False
+    app_env.seed(items=[item], records=[plain])
+    await _open_log(app_user)
+
+    try:
+        found = len(app_user.find(marker=f"log-interrupt-assign-{plain.id}").elements)
+    except AssertionError:
+        found = 0
+    assert found == 0
+
+
+async def test_assigned_record_goes_back_to_an_interrupt_kind_from_the_log(app_user: User, app_env: AppEnv) -> None:
+    item = make_item("設計", ScheduleType.ONE_TIME, done_date=date.today())
+    assigned = _assigned_record(item.id, item.name)
+    app_env.seed(items=[item], records=[assigned])
+    await _open_log(app_user)
+
+    _click_stop(app_user, f"log-interrupt-assign-{assigned.id}")
+    await shows(app_user, "割り込みの割り振り")
+    _click(app_user, "interrupt-kind-会議")
+
+    await _wait_until(lambda: app_env.todos().records[0].interrupt_kind == "会議", "割り込みに戻りません")
+    [record] = app_env.todos().records
+    assert (record.manual, record.from_interrupt, record.item_id) == (True, False, f"manual:{record.id}")
+
+
+async def test_assigned_record_moves_to_another_item_from_the_log(app_user: User, app_env: AppEnv) -> None:
+    first = make_item("設計", ScheduleType.ONE_TIME, done_date=date.today())
+    other = make_item("レビュー", ScheduleType.ONE_TIME)
+    assigned = _assigned_record(first.id, first.name)
+    app_env.seed(items=[first, other], records=[assigned])
+    await _open_log(app_user)
+
+    _click_stop(app_user, f"log-interrupt-assign-{assigned.id}")
+    await shows(app_user, "割り込みの割り振り")
+    _click(app_user, f"interrupt-item-{other.id}")
+
+    await _wait_until(lambda: app_env.todos().records[0].item_id == other.id, "付け替わりません")
+    assert app_env.todos().records[0].from_interrupt is True
