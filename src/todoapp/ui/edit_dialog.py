@@ -110,6 +110,9 @@ class EditDialog(DialogMixin):
                 "selected-item",
                 r"""<q-badge :color="props.opt.label.split('\u001f')[3]">{{ props.opt.label.split('\u001f')[0] }}</q-badge>""",
             )
+            self._group_select = (
+                ui.select({None: "グループなし"}, label="グループ", value=None).classes("w-full").mark("edit-group")
+            )
             self._link_editor.build()
             with ui.row().classes("w-full justify-between mt-2"):
                 ui.button("削除", on_click=self._delete).props("flat color=negative")
@@ -139,6 +142,9 @@ class EditDialog(DialogMixin):
             {c.id: _category_label(c.name, c.prj_code, c.kind, c.color) for c in self._service.selectable_categories(keep_id=item.category_id)}
         )
         self._category_select.set_options(category_options, value=item.category_id)
+        group_options: dict[str | None, str] = {None: "グループなし"}
+        group_options.update({g.id: g.name for g in self._service.groups})
+        self._group_select.set_options(group_options, value=item.group_id)
         self._link_editor.load(item.links, self._service.link_templates)
         self._update_anchor_visibility()
         self._update_work_balance()
@@ -211,6 +217,7 @@ class EditDialog(DialogMixin):
             )
             self._service.set_item_end_date(self._item_id, end_date)
             self._service.set_item_category(self._item_id, self._category_select.value)
+            self._service.set_items_group([self._item_id], self._group_select.value)
             self._service.set_item_links(self._item_id, links)
         self.dialog.close()
         self._refresh_all()

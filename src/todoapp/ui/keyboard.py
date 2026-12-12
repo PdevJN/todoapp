@@ -13,7 +13,7 @@ from todoapp.ui.app_state import AppState, Screen
 # キー操作を追加したら、ここにも追加すること(test_keyboard.pyが登録漏れを検出する)
 SHORTCUT_KEYS = [
     "Escape", "Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-    "e", "c", "d", "S", "r", "R", "l", "L", "g", "G", "T", "o", "u", "j", "k",
+    "e", "c", "d", "S", "r", "R", "l", "L", "a", "g", "G", "T", "o", "u", "j", "k",
 ]  # fmt: skip
 
 
@@ -34,6 +34,7 @@ class KeyboardController:
         open_record_edit_dialog: Callable[[str], None],
         open_category_list: Callable[[], None],
         open_group_list: Callable[[], None],
+        open_group_pick: Callable[[], None],
         open_category_edit_dialog: Callable[[str], None],
         open_group_edit_dialog: Callable[[str], None],
         open_category_summary: Callable[[], None],
@@ -88,6 +89,7 @@ class KeyboardController:
         self._open_record_edit_dialog = open_record_edit_dialog
         self._open_category_list = open_category_list
         self._open_group_list = open_group_list
+        self._open_group_pick = open_group_pick
         self._open_category_edit_dialog = open_category_edit_dialog
         self._open_group_edit_dialog = open_group_edit_dialog
         self._open_category_summary = open_category_summary
@@ -243,6 +245,13 @@ class KeyboardController:
             self._open_category_list()
         elif e.key == "G" and self._state.screen is Screen.MAIN and not self._is_dialog_open():
             self._open_group_list()
+        elif (
+            e.key == "a"
+            and not (e.modifiers.meta or e.modifiers.ctrl)
+            and not self._is_dialog_open()
+            and self._state.screen in (Screen.MAIN, Screen.LIST)
+        ):
+            self._open_group_pick()
         elif e.key == "T" and self._state.screen in (Screen.MAIN, Screen.LIST):
             self._open_category_summary()
         elif e.key == "o" and self._state.screen is Screen.MAIN and not self._is_dialog_open():

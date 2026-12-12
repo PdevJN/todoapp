@@ -37,6 +37,7 @@ from todoapp.ui.edit_dialog import EditDialog
 from todoapp.ui.end_date_dialog import EndDateDialog
 from todoapp.ui.group_edit_dialog import GroupEditDialog
 from todoapp.ui.group_list_dialog import GroupListDialog
+from todoapp.ui.group_pick_dialog import GroupPickDialog
 from todoapp.ui.help_dialog import HelpDialog
 from todoapp.ui.keyboard import SHORTCUT_KEYS, KeyboardController
 from todoapp.ui.link_template_dialog import LinkTemplateDialog
@@ -199,6 +200,11 @@ def build_app_ui(
     def _selected_item_ids() -> set[str]:
         return set(state.selected_item_ids) or ({state.selected_item_id} if state.selected_item_id else set())
 
+    def open_group_pick() -> None:
+        ids = _selected_item_ids()
+        if ids:
+            group_pick_dialog.open_for(ids)
+
     def carry_over_selected_items(target: date | None = None) -> None:
         ids = _selected_item_ids()
         if not ids:
@@ -306,6 +312,7 @@ def build_app_ui(
     category_pick_dialog = CategoryPickDialog(service, refresh_all=refresh_all)
     group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)
     group_edit_dialog = GroupEditDialog(service, refresh_all=refresh_all, confirm_dialog=confirm_dialog)
+    group_pick_dialog = GroupPickDialog(service, refresh_all=refresh_all)
     help_dialog = HelpDialog()
 
     main_view = MainView(
@@ -381,6 +388,7 @@ def build_app_ui(
     category_kind_dialog.build()
     group_list_dialog.build()
     group_edit_dialog.build()
+    group_pick_dialog.build()
     confirm_dialog.build()
     help_dialog.build()
     settings_dialog.build()
@@ -404,6 +412,7 @@ def build_app_ui(
         category_kind_dialog,
         group_list_dialog,
         group_edit_dialog,
+        group_pick_dialog,
         confirm_dialog,
         help_dialog,
         settings_dialog,
@@ -448,6 +457,7 @@ def build_app_ui(
         open_record_edit_dialog=record_edit_dialog.open_for,
         open_category_list=category_list_dialog.open,
         open_group_list=group_list_dialog.open,
+        open_group_pick=open_group_pick,
         open_category_edit_dialog=category_edit_dialog.open_for,
         open_group_edit_dialog=group_edit_dialog.open_for,
         open_category_summary=category_summary_dialog.open,

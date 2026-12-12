@@ -646,3 +646,28 @@ def test_escape_in_group_list_clears_selection_then_closes(h: Harness) -> None:
     h2.set_true("is_group_list_open")
     h2.press("Escape")
     assert h2.called("close_group_list")
+
+
+# --- グループの割り当て(a) ----------------------------------------------------------------
+
+
+def test_plain_a_opens_the_group_pick_on_main_and_list_screens(h: Harness) -> None:
+    h.press("a")
+    assert h.called("open_group_pick")
+
+    h2 = Harness()
+    h2.state.screen = Screen.LIST
+    h2.press("a")
+    assert h2.called("open_group_pick")
+
+
+def test_plain_a_is_ignored_while_a_dialog_is_open(h: Harness) -> None:
+    h.set_true("is_dialog_open")
+    h.press("a")
+    assert not h.called("open_group_pick")
+
+
+def test_cmd_a_still_selects_all_and_does_not_open_the_group_pick(h: Harness) -> None:
+    h.press("a", meta=True)
+    assert h.called("select_all_main_items")
+    assert not h.called("open_group_pick")
