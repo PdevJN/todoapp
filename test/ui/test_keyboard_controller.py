@@ -30,9 +30,11 @@ _PREDICATES = {
     "is_non_category_dialog_open",
     "is_log_open",
     "is_category_list_open",
+    "is_group_list_open",
     "is_main_select_all_active",
     "has_list_selection",
     "has_category_selection",
+    "has_group_selection",
 }
 
 
@@ -600,3 +602,72 @@ def test_undo_works_when_only_the_category_list_is_open(h: Harness) -> None:
     h.press("z", ctrl=True)
 
     assert h.called("undo")
+
+
+# --- グループ一覧 -------------------------------------------------------------------------
+
+
+def test_shift_g_opens_the_group_list_on_main_screen_only(h: Harness) -> None:
+    h.press("G", shift=True)
+    assert h.called("open_group_list")
+
+
+def test_shift_g_is_ignored_while_a_dialog_is_open_or_on_the_edit_list(h: Harness) -> None:
+    h.set_true("is_dialog_open")
+    h.press("G", shift=True)
+    assert not h.called("open_group_list")
+
+    h2 = Harness()
+    h2.state.screen = Screen.LIST
+    h2.press("G", shift=True)
+    assert not h2.called("open_group_list")
+
+
+def test_group_list_keys_route_to_the_group_callbacks(h: Harness) -> None:
+    h.set_true("is_group_list_open")
+    h.state.select_group("g1")
+    h.press("e")
+    h.press("j")
+    h.press("Delete")
+    h.press("a", meta=True)
+
+    h.cb["open_group_edit_dialog"].assert_called_once_with("g1")
+    h.cb["move_group_selection"].assert_called_once_with(1)
+    assert h.called("delete_selected_groups") and h.called("select_all_groups")
+    assert not h.called("delete_selected_categories")
+
+
+def test_escape_in_group_list_clears_selection_then_closes(h: Harness) -> None:
+    h.set_true("is_group_list_open", "has_group_selection")
+    h.press("Escape")
+    assert h.called("clear_group_selection") and not h.called("close_group_list")
+
+    h2 = Harness()
+    h2.set_true("is_group_list_open")
+    h2.press("Escape")
+    assert h2.called("close_group_list")
+
+
+# --- グループの割り当て(a) ----------------------------------------------------------------
+
+
+def test_plain_a_opens_the_group_pick_on_main_and_list_screens(h: Harness) -> None:
+    h.press("a")
+    assert h.called("open_group_pick")
+
+    h2 = Harness()
+    h2.state.screen = Screen.LIST
+    h2.press("a")
+    assert h2.called("open_group_pick")
+
+
+def test_plain_a_is_ignored_while_a_dialog_is_open(h: Harness) -> None:
+    h.set_true("is_dialog_open")
+    h.press("a")
+    assert not h.called("open_group_pick")
+
+
+def test_cmd_a_still_selects_all_and_does_not_open_the_group_pick(h: Harness) -> None:
+    h.press("a", meta=True)
+    assert h.called("select_all_main_items")
+    assert not h.called("open_group_pick")

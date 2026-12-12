@@ -9,11 +9,11 @@ from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
 from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
-from todoapp.domain.service import TodoService
+from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
 from todoapp.ui.app_state import AppState
-from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_weekday, format_work_balance
+from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_summary, format_weekday, format_work_balance
 from todoapp.ui.item_links import build_link_entries, render_link_button
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
@@ -28,6 +28,7 @@ class MainView:
         state: AppState,
         refresh_all: Callable[[], None],
         open_category_pick: Callable[[str], None],
+        open_group_pick: Callable[[str], None],
         dark_mode: DarkMode,
         initial_theme: Theme,
         open_help: Callable[[], None],
@@ -40,6 +41,7 @@ class MainView:
         self._state = state
         self._refresh_all = refresh_all
         self._open_category_pick = open_category_pick
+        self._open_group_pick = open_group_pick
         self._dark_mode = dark_mode
         self._current_theme: Theme = initial_theme
         self._theme_actions: dict[Theme, FabAction] = {}
@@ -60,6 +62,7 @@ class MainView:
         self._elapsed_label: ui.label | None = None
         self._elapsed_item_id: str | None = None
         self._rendered_item_ids: list[str] = []
+        self._group_summaries: dict[str, GroupSummary] = {}
         self._row_elements: dict[str, ui.row] = {}
         self._select_anchor_index: int | None = None
         self._select_all_active = False
@@ -123,12 +126,15 @@ class MainView:
             self.render()
             # 既存アイテム・過去の実行記録の名前を、前方一致で薄く表示し、Tabで確定する
             self._new_item_input = ui.input(
-                placeholder="新しいアイテムを入力してEnter(Shift+Enterでカテゴリ選択)",
+                placeholder="新しいアイテムを入力してEnter(Shift+Enterでカテゴリ選択、Alt+Enterでグループ選択)",
                 autocomplete=self._service.item_name_candidates(),
             ).props(f"maxlength={ITEM_NAME_MAX_LENGTH}").classes("w-full")
             self._new_item_input.on("keydown.enter.exact", self._add_item, js_handler=IME_SAFE_ENTER_HANDLER)
             self._new_item_input.on(
                 "keydown.enter.shift", self._add_item_and_pick_category, js_handler=IME_SAFE_ENTER_HANDLER
+            )
+            self._new_item_input.on(
+                "keydown.enter.alt", self._add_item_and_pick_group, js_handler=IME_SAFE_ENTER_HANDLER
             )
         ui.timer(1.0, self._tick)
         return root
@@ -167,6 +173,11 @@ class MainView:
         item = self._add_item()
         if item is not None:
             self._open_category_pick(item.id)
+
+    def _add_item_and_pick_group(self) -> None:
+        item = self._add_item()
+        if item is not None:
+            self._open_group_pick(item.id)
 
     def select_all(self) -> None:
         self._state.select_items(set(self._rendered_item_ids))
@@ -392,6 +403,7 @@ class MainView:
             view_date = self._state.view_date
             # 実行中のアイテムは、完了状態による絞り込みに関わらず(元の並びの位置で)表示する
             running = self._service.running_record()
+            self._group_summaries = {s.group.id: s for s in self._service.group_summaries()}  # 1回の描画で1度だけ計算する
             items = [
                 item
                 for item in self._service.items_due_today(view_date)
@@ -451,6 +463,11 @@ class MainView:
             with ui.badge(category_label).props(f"outline color={category_color}"):
                 if expired_mark and category is not None:
                     ui.tooltip(expired_category_tooltip(category))
+            summary = self._group_summaries.get(item.group_id) if item.group_id else None
+            if summary is not None:
+                group = summary.group
+                with ui.badge(group.name).props(f"color={group.color}").classes("ellipsis").style("max-width: 12rem"):
+                    ui.tooltip(f"{group.name}\n{format_group_summary(summary)}").style("white-space: pre-line")
             skipped = is_skipped(item, view_date)
             name_classes = "font-medium"
             if is_done(item, view_date):

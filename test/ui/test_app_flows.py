@@ -729,9 +729,11 @@ async def test_dialog_shortcuts_open_their_dialogs(app_user: User, app_env: AppE
 # --- ドラッグ&ドロップの並べ替え(表の行) -------------------------------------------------
 
 
-def _drop_row(user: User, *, fixed_rows: int, old_index: int, new_index: int) -> None:
-    """表の行のドロップを擬似的に送る(実際のドラッグはブラウザ側のSortableJSが行う)。"""
-    [sortable] = [e for e in user.find(SortableTable).elements if e.props["fixed-rows"] == fixed_rows]
+def _drop_row(user: User, *, column: str, fixed_rows: int, old_index: int, new_index: int) -> None:
+    """表の行のドロップを擬似的に送る(実際のドラッグはブラウザ側のSortableJSが行う)。`column`は対象の表だけが持つ列名。"""
+    [table] = [t for t in user.find(kind=ui.table).elements if any(c["name"] == column for c in t.columns)]
+    [sortable] = [e for e in user.find(SortableTable).elements if e.props["table-html-id"] == table.html_id]
+    assert sortable.props["fixed-rows"] == fixed_rows
     UserInteraction(user, {sortable}, None).trigger("reorder", {"old_index": old_index, "new_index": new_index})
 
 
@@ -741,7 +743,7 @@ async def test_dropping_a_row_in_edit_list_reorders_items(app_user: User, app_en
     await press(app_user, "Escape")
     await shows(app_user, "編集一覧")
 
-    _drop_row(app_user, fixed_rows=0, old_index=0, new_index=2)
+    _drop_row(app_user, column="end", fixed_rows=0, old_index=0, new_index=2)
 
     assert _names(app_env) == ["B", "C", "A"]
 
@@ -755,7 +757,7 @@ async def test_dropping_a_row_in_filtered_edit_list_moves_to_the_target_position
     await press(app_user, "Escape")
     await shows(app_user, "編集一覧")
 
-    _drop_row(app_user, fixed_rows=0, old_index=0, new_index=1)  # 見えているのはA, Cの2行
+    _drop_row(app_user, column="end", fixed_rows=0, old_index=0, new_index=1)  # 見えているのはA, Cの2行
 
     assert _names(app_env) == ["B", "C", "A"]
 
@@ -769,7 +771,7 @@ async def test_dropping_a_row_in_category_list_reorders_categories_after_fixed_u
     await press(app_user, "g")
     await shows(app_user, "カテゴリ一覧")
 
-    _drop_row(app_user, fixed_rows=1, old_index=1, new_index=3)  # 添字0は固定の「未定」行
+    _drop_row(app_user, column="prj_code", fixed_rows=1, old_index=1, new_index=3)  # 添字0は固定の「未定」行
 
     assert [category.name for category in app_env.todos().categories] == ["B", "C", "A"]
 

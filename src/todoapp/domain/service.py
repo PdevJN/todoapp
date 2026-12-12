@@ -16,6 +16,7 @@ from todoapp.domain.models import (
     DailyEstimate,
     DoneFilter,
     ExecutionRecord,
+    Group,
     ItemLink,
     LinkTemplate,
     ScheduleType,
@@ -83,6 +84,19 @@ class ItemGapRow(NamedTuple):
     today_estimate_seconds: int | None = None  # 本日だけの限定見積り(未設定は`None`)
 
 
+class GroupSummary(NamedTuple):
+    group: Group
+    item_count: int
+    estimate_seconds: int | None  # 見積りが設定されたアイテムの見積りの和。1件も無ければNone
+    cumulative_seconds: float  # 全アイテム(見積り未設定を含む)の累積経過時間の和
+    over_count: int  # 累積が見積りを超えているアイテムの数
+
+    @property
+    def remaining_seconds(self) -> float | None:
+        """見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。"""
+        return None if self.estimate_seconds is None else self.estimate_seconds - self.cumulative_seconds
+
+
 class TodoService:
     def __init__(
         self,
@@ -112,6 +126,10 @@ class TodoService:
         return self._data.categories
 
     @property
+    def groups(self) -> list[Group]:
+        return self._data.groups
+
+    @property
     def link_templates(self) -> list[LinkTemplate]:
         return self._data.link_templates
 
@@ -131,6 +149,7 @@ class TodoService:
             items=copy.deepcopy(self._data.items),
             categories=copy.deepcopy(self._data.categories),
             link_templates=copy.deepcopy(self._data.link_templates),
+            groups=copy.deepcopy(self._data.groups),
             estimate_history=copy.deepcopy(self._data.estimate_history),
         )
 
@@ -139,6 +158,7 @@ class TodoService:
         self._data.items = copy.deepcopy(snapshot.items)
         self._data.categories = copy.deepcopy(snapshot.categories)
         self._data.link_templates = copy.deepcopy(snapshot.link_templates)
+        self._data.groups = copy.deepcopy(snapshot.groups)
         self._data.estimate_history = copy.deepcopy(snapshot.estimate_history)
         items_by_id = {item.id: item for item in self._data.items}
         for record in self._data.records:
@@ -210,6 +230,12 @@ class TodoService:
             if category.id == category_id:
                 return category
         raise KeyError(category_id)
+
+    def _find_group(self, group_id: str) -> Group:
+        for group in self._data.groups:
+            if group.id == group_id:
+                return group
+        raise KeyError(group_id)
 
     def _find_link_template(self, template_id: str) -> LinkTemplate:
         for template in self._data.link_templates:
@@ -742,6 +768,95 @@ class TodoService:
         item = self._find_item(item_id)
         item.category_id = category_id
         self._save()
+
+    def is_group_name_taken(self, name: str, exclude_id: str | None = None) -> bool:
+        """同名のグループが既にあるか。編集中のグループは`exclude_id`で除く。"""
+        return any(g.name == name and g.id != exclude_id for g in self._data.groups)
+
+    @undoable("グループを追加")
+    def add_group(self, name: str) -> Group:
+        group = Group(name=name)
+        self._data.groups.append(group)
+        self._save()
+        return group
+
+    @undoable("グループを編集")
+    def edit_group(self, group_id: str, *, name: str, color: str) -> None:
+        group = self._find_group(group_id)
+        group.name = name
+        group.color = color
+        self._save()
+
+    @undoable("グループの並び替え")
+    def move_group_to(self, group_id: str, target_id: str) -> None:
+        """グループを、対象グループのいま居る位置へ移動する(`move_category_to`と同じ考え方)。"""
+        group = self._find_group(group_id)
+        target_index = self._data.groups.index(self._find_group(target_id))
+        self._data.groups.remove(group)
+        self._data.groups.insert(target_index, group)
+        self._save()
+
+    def group_item_count(self, group_ids: Iterable[str]) -> int:
+        ids = set(group_ids)
+        return sum(1 for item in self._data.items if item.group_id in ids)
+
+    @undoable("グループを削除")
+    def delete_groups(self, group_ids: Iterable[str]) -> None:
+        ids = set(group_ids)
+        self._data.groups = [g for g in self._data.groups if g.id not in ids]
+        for item in self._data.items:
+            if item.group_id in ids:
+                item.group_id = None
+        self._save()
+
+    @undoable("グループの設定")
+    def set_items_group(self, item_ids: Iterable[str], group_id: str | None) -> None:
+        if group_id is not None:
+            self._find_group(group_id)
+        ids = set(item_ids)
+        for item in self._data.items:
+            if item.id in ids:
+                item.group_id = group_id
+        self._save()
+
+    def group_exists(self, group_id: str) -> bool:
+        return any(g.id == group_id for g in self._data.groups)
+
+    def group_for_item(self, item_id: str) -> Group | None:
+        item = next((i for i in self._data.items if i.id == item_id), None)
+        if item is None or item.group_id is None:
+            return None
+        return next((g for g in self._data.groups if g.id == item.group_id), None)
+
+    def group_summaries(self) -> list[GroupSummary]:
+        """全グループの合計(登録順)。記録は1回だけ走査する。"""
+        now = self._clock()
+        cumulative: dict[str, float] = {}
+        for record in self._data.records:
+            cumulative[record.item_id] = cumulative.get(record.item_id, 0.0) + record.elapsed_seconds(now)
+        summaries: list[GroupSummary] = []
+        for group in self._data.groups:
+            members = [item for item in self._data.items if item.group_id == group.id]
+            # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める(`is_over_estimate`と同じ)
+            estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
+            with_estimate = [seconds for seconds in estimates.values() if seconds > 0]
+            over = sum(1 for item in members if 0 < estimates[item.id] < cumulative.get(item.id, 0.0))
+            summaries.append(
+                GroupSummary(
+                    group=group,
+                    item_count=len(members),
+                    estimate_seconds=sum(with_estimate) if with_estimate else None,
+                    cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in members),
+                    over_count=over,
+                )
+            )
+        return summaries
+
+    def group_summary(self, group_id: str) -> GroupSummary:
+        for summary in self.group_summaries():
+            if summary.group.id == group_id:
+                return summary
+        raise KeyError(group_id)
 
     @undoable("リンクテンプレートを追加")
     def add_link_template(self, name: str, url_template: str) -> LinkTemplate:

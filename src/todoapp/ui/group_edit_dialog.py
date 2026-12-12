@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from nicegui import ui
+
+from todoapp.domain.models import CATEGORY_COLORS, GROUP_NAME_MAX_LENGTH, validate_group_name
+from todoapp.domain.service import TodoService
+from todoapp.ui.confirm_dialog import ConfirmDialog
+from todoapp.ui.dialog_base import DialogMixin
+
+
+class GroupEditDialog(DialogMixin):
+    def __init__(self, service: TodoService, refresh_all: Callable[[], None], confirm_dialog: ConfirmDialog) -> None:
+        self._service = service
+        self._refresh_all = refresh_all
+        self._confirm_dialog = confirm_dialog
+        self._group_id: str | None = None
+        self._selected_color = CATEGORY_COLORS[0]
+        self._color_swatches: dict[str, ui.button] = {}
+
+    def build(self) -> None:
+        with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
+            ui.label("グループの編集").classes("text-lg font-bold")
+            with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                self._color_badge = ui.badge("").props("outline")
+                self._name_input = (
+                    ui.input(label="グループ名")
+                    .props(f"maxlength={GROUP_NAME_MAX_LENGTH}")
+                    .classes("flex-grow")
+                    .mark("group-name-input")
+                )
+            ui.label("カラー").classes("text-sm text-gray-500 -mb-1")
+            with ui.row().classes("gap-1"):
+                for color in CATEGORY_COLORS:
+                    swatch = ui.button(on_click=lambda _, c=color: self._select_color(c))
+                    swatch.props(f"round unelevated color={color} size=sm")
+                    self._color_swatches[color] = swatch
+            with ui.row().classes("w-full justify-between mt-2"):
+                ui.button("削除", on_click=self._confirm_delete).props("flat color=negative")
+                with ui.row().classes("gap-2"):
+                    ui.button("キャンセル", on_click=self.dialog.close).props("flat")
+                    ui.button("保存", on_click=self._save)
+
+    def open_for(self, group_id: str) -> None:
+        group = next((g for g in self._service.groups if g.id == group_id), None)
+        if group is None:
+            return
+        self._group_id = group_id
+        self._name_input.value = group.name
+        self._select_color(group.color)
+        self.dialog.open()
+
+    def _select_color(self, color: str) -> None:
+        self._selected_color = color
+        self._color_badge.props(f"color={color}")
+        for swatch_color, swatch in self._color_swatches.items():
+            if swatch_color == color:
+                swatch.classes(add="ring-2 ring-offset-1 ring-black")
+            else:
+                swatch.classes(remove="ring-2 ring-offset-1 ring-black")
+
+    def _save(self) -> None:
+        if self._group_id is None:
+            return
+        name = self._name_input.value.strip()
+        error = validate_group_name(name)
+        if error is None and self._service.is_group_name_taken(name, exclude_id=self._group_id):
+            error = "同じ名前のグループが既にあります"
+        if error is not None:
+            ui.notify(error, type="warning")
+            return
+        self._service.edit_group(self._group_id, name=name, color=self._selected_color)
+        self.dialog.close()
+        self._refresh_all()
+
+    def _confirm_delete(self) -> None:
+        if self._group_id is None:
+            return
+        linked_count = self._service.group_item_count([self._group_id])
+        if linked_count == 0:
+            self._delete()
+            return
+        message = (
+            f"このグループに属するアイテムが{linked_count}件あります。"
+            "削除すると、それらのアイテムはグループなしに戻ります。削除しますか?"
+        )
+        self._confirm_dialog.open(message, self._delete)
+
+    def _delete(self) -> None:
+        if self._group_id is None:
+            return
+        self._service.delete_groups([self._group_id])
+        self.dialog.close()
+        self._refresh_all()

@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from todoapp.domain.models import AppData, Category, DailyEstimate, ExecutionRecord, LinkTemplate, TodoItem
+from todoapp.domain.models import AppData, Category, DailyEstimate, ExecutionRecord, Group, LinkTemplate, TodoItem
 from todoapp.repository.safe_io import atomic_write_text, backup_path, quarantine
 
 SCHEMA_VERSION = 3
@@ -94,6 +94,7 @@ class JsonTodoRepository:
         records = [ExecutionRecord.from_dict(record) for record in raw["records"]]
         categories = [Category.from_dict(category) for category in raw.get("categories", [])]
         link_templates = [LinkTemplate.from_dict(template) for template in raw.get("link_templates", [])]
+        groups = [Group.from_dict(group) for group in raw.get("groups", [])]
         estimate_history = [DailyEstimate.from_dict(entry) for entry in raw.get("estimate_history", [])]
         workday_overrides = {
             date.fromisoformat(day): bool(workday) for day, workday in raw.get("workday_overrides", {}).items()
@@ -103,6 +104,7 @@ class JsonTodoRepository:
             records=records,
             categories=categories,
             link_templates=link_templates,
+            groups=groups,
             estimate_history=estimate_history,
             workday_overrides=workday_overrides,
         )
@@ -114,6 +116,7 @@ class JsonTodoRepository:
             "records": [record.to_dict() for record in data.records],
             "categories": [category.to_dict() for category in data.categories],
             "link_templates": [template.to_dict() for template in data.link_templates],
+            "groups": [group.to_dict() for group in data.groups],
             "estimate_history": [entry.to_dict() for entry in data.estimate_history],
             "workday_overrides": {day.isoformat(): workday for day, workday in sorted(data.workday_overrides.items())},
         }

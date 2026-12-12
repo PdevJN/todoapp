@@ -1,0 +1,185 @@
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from todoapp.domain.models import AppData, ExecutionRecord, ScheduleType, TodoItem
+from todoapp.domain.service import TodoService
+
+TODAY = date(2026, 8, 30)
+
+
+class FakeRepository:
+    def load(self) -> AppData:
+        return AppData(items=[], records=[])
+
+    def save(self, data: AppData) -> None:
+        pass
+
+
+def _service() -> TodoService:
+    return TodoService(FakeRepository(), clock=lambda: datetime(2026, 8, 30, 12, 0, 0))
+
+
+def _item(service: TodoService, name: str, estimate: float = 0.0) -> TodoItem:
+    return service.add_item(name, ScheduleType.ONE_TIME, TODAY, estimate_hours=estimate)
+
+
+def _spend(service: TodoService, item: TodoItem, hours: float, *, running: bool = False) -> None:
+    start = datetime(2026, 8, 30, 0, 0, 0)
+    end = None if running else start + timedelta(hours=hours)
+    service.records.append(ExecutionRecord(item_id=item.id, item_name=item.name, start_time=start, end_time=end))
+
+
+def test_add_edit_move_and_delete_groups() -> None:
+    service = _service()
+    a, b, c = service.add_group("A"), service.add_group("B"), service.add_group("C")
+    service.edit_group(a.id, name="A2", color="red")
+    service.move_group_to(c.id, a.id)
+
+    assert [(g.name, g.color) for g in service.groups] == [("C", c.color), ("A2", "red"), ("B", b.color)]
+    service.delete_groups([b.id])
+    assert [g.name for g in service.groups] == ["C", "A2"]
+
+
+def test_group_name_taken_ignores_the_group_being_edited() -> None:
+    service = _service()
+    a = service.add_group("A")
+    service.add_group("B")
+
+    assert service.is_group_name_taken("B")
+    assert not service.is_group_name_taken("A", exclude_id=a.id)
+    assert service.is_group_name_taken("B", exclude_id=a.id)
+    assert not service.is_group_name_taken("C")
+
+
+def test_set_items_group_assigns_and_clears_and_undoes_as_one_step() -> None:
+    service = _service()
+    group = service.add_group("G")
+    x, y = _item(service, "x"), _item(service, "y")
+
+    service.set_items_group([x.id, y.id], group.id)
+    assert [i.group_id for i in service.items] == [group.id, group.id]
+    assert service.group_for_item(x.id) == group
+
+    assert service.undo() == "グループの設定"
+    assert [i.group_id for i in service.items] == [None, None]
+
+    service.set_items_group([x.id], group.id)
+    service.set_items_group([x.id], None)
+    assert service.group_for_item(x.id) is None
+
+
+def test_set_items_group_without_change_does_not_push_history() -> None:
+    service = _service()
+    group = service.add_group("G")
+    x = _item(service, "x")
+    service.set_items_group([x.id], group.id)
+
+    service.set_items_group([x.id], group.id)
+
+    assert service.undo() == "グループの設定"  # 1回目の分だけ
+    assert service.undo() != "グループの設定"
+
+
+def test_delete_groups_returns_items_to_no_group_and_undo_restores_them() -> None:
+    service = _service()
+    group = service.add_group("G")
+    x = _item(service, "x")
+    service.set_items_group([x.id], group.id)
+    assert service.group_item_count([group.id]) == 1
+
+    service.delete_groups([group.id])
+    assert service.items[0].group_id is None
+
+    assert service.undo() == "グループを削除"
+    assert service.items[0].group_id == group.id
+    assert [g.id for g in service.groups] == [group.id]
+
+
+def test_item_pointing_to_a_missing_group_is_treated_as_no_group() -> None:
+    service = _service()
+    x = _item(service, "x")
+    x.group_id = "missing"
+
+    assert service.group_for_item(x.id) is None
+    assert service.group_summaries() == []
+
+
+def test_group_summary_totals() -> None:
+    service = _service()
+    group = service.add_group("テスト設計")
+    a = _item(service, "ログイン画面", estimate=2.0)  # 3時間使った(超過)
+    b = _item(service, "一覧画面", estimate=3.0)  # 1時間使った
+    c = _item(service, "設定画面")  # 見積りなし、30分使った
+    other = _item(service, "別", estimate=1.0)  # グループ外
+    service.set_items_group([a.id, b.id, c.id], group.id)
+    _spend(service, a, 3)
+    _spend(service, b, 1)
+    _spend(service, c, 0.5)
+    _spend(service, other, 9)
+
+    summary = service.group_summary(group.id)
+
+    assert summary.item_count == 3
+    assert summary.estimate_seconds == 5 * 3600
+    assert summary.cumulative_seconds == 4.5 * 3600
+    assert summary.remaining_seconds == 0.5 * 3600
+    assert summary.over_count == 1
+
+
+def test_group_summary_remaining_goes_negative_when_over_budget() -> None:
+    service = _service()
+    group = service.add_group("G")
+    a = _item(service, "a", estimate=1.0)
+    service.set_items_group([a.id], group.id)
+    _spend(service, a, 2)
+
+    assert service.group_summary(group.id).remaining_seconds == -3600
+
+
+def test_group_without_estimates_or_records() -> None:
+    service = _service()
+    empty = service.add_group("空")
+    no_estimate = service.add_group("見積りなし")
+    x = _item(service, "x")
+    service.set_items_group([x.id], no_estimate.id)
+
+    assert service.group_summary(empty.id).item_count == 0
+    assert service.group_summary(empty.id).estimate_seconds is None
+    assert service.group_summary(empty.id).remaining_seconds is None
+    assert service.group_summary(no_estimate.id).estimate_seconds is None
+    assert service.group_summary(no_estimate.id).cumulative_seconds == 0
+
+
+def test_group_summary_counts_running_and_done_items_but_not_deleted_ones() -> None:
+    service = _service()
+    group = service.add_group("G")
+    running = _item(service, "running", estimate=1.0)
+    done = _item(service, "done", estimate=1.0)
+    deleted = _item(service, "deleted", estimate=1.0)
+    service.set_items_group([running.id, done.id, deleted.id], group.id)
+    _spend(service, running, 0, running=True)  # 0:00開始・現在12:00 → 12時間(実行中も含む)
+    _spend(service, done, 0.5)
+    service.set_done([done.id], True, TODAY)
+    _spend(service, deleted, 5)
+    service.delete_item(deleted.id)
+
+    summary = service.group_summary(group.id)
+
+    assert summary.item_count == 2
+    assert summary.cumulative_seconds == 12.5 * 3600
+    assert summary.over_count == 1  # 実行中の12時間が見積り1時間を超えている
+
+
+def test_group_summary_of_unknown_group_raises() -> None:
+    with pytest.raises(KeyError):
+        _service().group_summary("missing")
+
+
+def test_group_exists() -> None:
+    service = _service()
+    group = service.add_group("G")
+
+    assert service.group_exists(group.id)
+    service.delete_groups([group.id])
+    assert not service.group_exists(group.id)
