@@ -24,6 +24,8 @@ class AppState:
     selected_item_ids: set[str] = field(default_factory=set)
     selected_record_ids: set[str] = field(default_factory=set)
     selected_category_ids: set[str] = field(default_factory=set)
+    selected_group_id: str | None = None
+    selected_group_ids: set[str] = field(default_factory=set)
 
     @property
     def is_read_only_view(self) -> bool:
@@ -60,14 +62,23 @@ class AppState:
     def select_categories(self, category_ids: set[str]) -> None:
         self.selected_category_ids = category_ids
 
-    def prune_selection(self, item_ids: set[str], category_ids: set[str]) -> None:
-        """Undo/Redoで無くなったアイテム・カテゴリを、選択から外す。"""
+    def select_group(self, group_id: str | None) -> None:
+        self.selected_group_id = group_id
+
+    def select_groups(self, group_ids: set[str]) -> None:
+        self.selected_group_ids = group_ids
+
+    def prune_selection(self, item_ids: set[str], category_ids: set[str], group_ids: set[str]) -> None:
+        """Undo/Redoで無くなったアイテム・カテゴリ・グループを、選択から外す。"""
         if self.selected_item_id not in item_ids:
             self.selected_item_id = None
         self.selected_item_ids &= item_ids
         if self.selected_category_id not in category_ids:
             self.selected_category_id = None
         self.selected_category_ids &= category_ids
+        if self.selected_group_id not in group_ids:
+            self.selected_group_id = None
+        self.selected_group_ids &= group_ids
 
     def toggle_screen(self) -> None:
         self.screen = Screen.LIST if self.screen is Screen.MAIN else Screen.MAIN

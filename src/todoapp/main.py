@@ -387,7 +387,11 @@ def build_app_ui(
         if label is None:
             ui.notify(empty_message, type="warning")
             return
-        state.prune_selection({item.id for item in service.items}, {category.id for category in service.categories})
+        state.prune_selection(
+            {item.id for item in service.items},
+            {category.id for category in service.categories},
+            {group.id for group in service.groups},
+        )
         refresh_all()
         ui.notify(f"{done_message}: {label}")
 

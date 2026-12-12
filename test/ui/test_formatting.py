@@ -2,7 +2,8 @@ from datetime import date
 
 import pytest
 
-from todoapp.domain.models import ScheduleType, TodoItem
+from todoapp.domain.models import Group, ScheduleType, TodoItem
+from todoapp.domain.service import GroupSummary
 from todoapp.ui.formatting import (
     carried_badge_text,
     estimate_to_hours_minutes,
@@ -10,6 +11,8 @@ from todoapp.ui.formatting import (
     format_estimate,
     format_estimate_cell,
     format_gap,
+    format_group_remaining,
+    format_group_summary,
     format_hhmm,
     format_signed_hhmm,
     format_weekday,
@@ -199,3 +202,31 @@ def test_carried_badge_text_is_none_when_not_carried_or_not_one_time() -> None:
 def test_format_signed_hhmm(seconds: float, expected: str) -> None:
     # 秒は四捨五入して分にし、分に丸めて0なら符号を付けない
     assert format_signed_hhmm(seconds) == expected
+
+
+def _group_summary(estimate: int | None, cumulative: float, over: int = 0) -> GroupSummary:
+    return GroupSummary(Group(name="G"), 3, estimate, cumulative, over)
+
+
+def test_format_group_remaining_shows_the_left_over_time() -> None:
+    assert format_group_remaining(_group_summary(5 * 3600, 4.5 * 3600)) == ("00:30:00", False)
+
+
+def test_format_group_remaining_marks_over_budget_and_over_count() -> None:
+    assert format_group_remaining(_group_summary(3600, 2 * 3600, over=2)) == ("超過 01:00:00(超過 2件)", True)
+    assert format_group_remaining(_group_summary(5 * 3600, 4 * 3600, over=1)) == ("01:00:00(超過 1件)", False)
+
+
+def test_format_group_remaining_exactly_used_up_is_not_over() -> None:
+    assert format_group_remaining(_group_summary(3600, 3600)) == ("00:00:00", False)
+
+
+def test_format_group_remaining_without_estimate_is_a_dash() -> None:
+    assert format_group_remaining(_group_summary(None, 3600)) == ("-", False)
+
+
+def test_format_group_summary_joins_the_three_values() -> None:
+    assert format_group_summary(_group_summary(5 * 3600, 4.5 * 3600, over=1)) == (
+        "見積り 05:00:00 / 累積 04:30:00 / 残り 00:30:00(超過 1件)"
+    )
+    assert format_group_summary(_group_summary(None, 600)) == "見積り - / 累積 00:10:00 / 残り -"

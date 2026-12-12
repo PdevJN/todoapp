@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 from todoapp.domain.models import REPEATING_SCHEDULES, ScheduleType, TodoItem
+from todoapp.domain.service import GroupSummary
 
 SCHEDULE_LABELS = {
     "daily": "毎日",
@@ -128,3 +129,22 @@ def end_date_text(item: TodoItem) -> str:
     if item.end_date is None or item.schedule_type not in REPEATING_SCHEDULES:
         return "-"
     return item.end_date.strftime("%m/%d")
+
+
+def format_group_remaining(summary: GroupSummary) -> tuple[str, bool]:
+    """グループの`残り`の表示文言と、超過しているか(ちょうどは超過にしない)。見積りが無ければ`-`。"""
+    remaining = summary.remaining_seconds
+    if remaining is None:
+        return "-", False
+    over = round(remaining) < 0
+    text = f"超過 {format_duration(abs(remaining))}" if over else format_duration(remaining)
+    if summary.over_count > 0:
+        text += f"(超過 {summary.over_count}件)"
+    return text, over
+
+
+def format_group_summary(summary: GroupSummary) -> str:
+    """グループの合計を1行にする(バッジのツールチップ・編集一覧の合計行用)。"""
+    estimate = format_duration(summary.estimate_seconds) if summary.estimate_seconds is not None else "-"
+    remaining, _ = format_group_remaining(summary)
+    return f"見積り {estimate} / 累積 {format_duration(summary.cumulative_seconds)} / 残り {remaining}"

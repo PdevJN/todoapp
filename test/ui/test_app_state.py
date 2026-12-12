@@ -134,7 +134,7 @@ def test_prune_selection_drops_ids_that_no_longer_exist() -> None:
     state.select_category("gone-c")
     state.select_categories({"gone-c", "kept-c"})
 
-    state.prune_selection({"kept"}, {"kept-c"})
+    state.prune_selection({"kept"}, {"kept-c"}, {"kept-g"})
 
     assert state.selected_item_id is None
     assert state.selected_item_ids == {"kept"}
@@ -147,7 +147,18 @@ def test_prune_selection_keeps_existing_ids() -> None:
     state.select("a")
     state.select_category("c")
 
-    state.prune_selection({"a"}, {"c"})
+    state.prune_selection({"a"}, {"c"}, {"g"})
 
     assert state.selected_item_id == "a"
     assert state.selected_category_id == "c"
+
+
+def test_prune_selection_drops_group_ids_that_no_longer_exist() -> None:
+    state = AppState()
+    state.select_group("gone")
+    state.select_groups({"gone", "kept-g"})
+
+    state.prune_selection(set(), set(), {"kept-g"})
+
+    assert state.selected_group_id is None
+    assert state.selected_group_ids == {"kept-g"}
