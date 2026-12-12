@@ -35,6 +35,8 @@ from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.edit_dialog import EditDialog
 from todoapp.ui.end_date_dialog import EndDateDialog
+from todoapp.ui.group_edit_dialog import GroupEditDialog
+from todoapp.ui.group_list_dialog import GroupListDialog
 from todoapp.ui.help_dialog import HelpDialog
 from todoapp.ui.keyboard import SHORTCUT_KEYS, KeyboardController
 from todoapp.ui.link_template_dialog import LinkTemplateDialog
@@ -167,6 +169,7 @@ def build_app_ui(
         calendar_view.refresh()
         category_list_dialog.refresh()
         category_summary_dialog.refresh()
+        group_list_dialog.refresh()
         link_template_dialog.refresh()
 
     def toggle_done_selected_items() -> None:
@@ -264,6 +267,26 @@ def build_app_ui(
         else:
             do_delete()
 
+    def delete_selected_groups() -> None:
+        ids = set(state.selected_group_ids)
+        if not ids:
+            return
+        linked_count = service.group_item_count(ids)
+
+        def do_delete() -> None:
+            service.delete_groups(ids)
+            state.select_groups(set())
+            refresh_all()
+
+        if len(ids) >= 2 or linked_count > 0:
+            message = f"選択した{len(ids)}件のグループを削除します。"
+            if linked_count > 0:
+                message += f"属するアイテムが{linked_count}件あり、削除するとグループなしに戻ります。"
+            message += "削除しますか?"
+            confirm_dialog.open(message, do_delete)
+        else:
+            do_delete()
+
     confirm_dialog = ConfirmDialog()
     link_template_dialog = LinkTemplateDialog(service, refresh_all=refresh_all, confirm_dialog=confirm_dialog)
     category_kind_dialog = CategoryKindDialog(service, refresh_all=refresh_all)
@@ -281,6 +304,8 @@ def build_app_ui(
         holidays,
     )
     category_pick_dialog = CategoryPickDialog(service, refresh_all=refresh_all)
+    group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)
+    group_edit_dialog = GroupEditDialog(service, refresh_all=refresh_all, confirm_dialog=confirm_dialog)
     help_dialog = HelpDialog()
 
     main_view = MainView(
@@ -354,6 +379,8 @@ def build_app_ui(
     category_summary_dialog.build()
     category_pick_dialog.build()
     category_kind_dialog.build()
+    group_list_dialog.build()
+    group_edit_dialog.build()
     confirm_dialog.build()
     help_dialog.build()
     settings_dialog.build()
@@ -375,6 +402,8 @@ def build_app_ui(
         category_summary_dialog,
         category_pick_dialog,
         category_kind_dialog,
+        group_list_dialog,
+        group_edit_dialog,
         confirm_dialog,
         help_dialog,
         settings_dialog,
@@ -407,15 +436,20 @@ def build_app_ui(
         is_dialog_open=lambda: any(dialog.is_open() for dialog in all_dialogs),
         is_log_open=log_view.is_open,
         is_category_list_open=category_list_dialog.is_open,
+        is_group_list_open=group_list_dialog.is_open,
         is_non_category_dialog_open=lambda: any(
-            dialog.is_open() for dialog in all_dialogs if dialog is not category_list_dialog
+            dialog.is_open()
+            for dialog in all_dialogs
+            if dialog is not category_list_dialog and dialog is not group_list_dialog
         ),
         open_edit_dialog=edit_dialog.open_for,
         open_log_dialog=log_view.open,
         open_calendar_view=calendar_view.open,
         open_record_edit_dialog=record_edit_dialog.open_for,
         open_category_list=category_list_dialog.open,
+        open_group_list=group_list_dialog.open,
         open_category_edit_dialog=category_edit_dialog.open_for,
+        open_group_edit_dialog=group_edit_dialog.open_for,
         open_category_summary=category_summary_dialog.open,
         open_settings=settings_dialog.open,
         open_link_templates=link_template_dialog.open,
@@ -430,23 +464,29 @@ def build_app_ui(
         delete_selected_items=delete_selected_items,
         delete_selected_records=delete_selected_records,
         delete_selected_categories=delete_selected_categories,
+        delete_selected_groups=delete_selected_groups,
         undo=undo_last_change,
         redo=redo_last_change,
         select_all_main_items=main_view.select_all,
         select_all_list_items=list_view.select_all,
         select_all_records=log_view.select_all,
         select_all_categories=category_list_dialog.select_all,
+        select_all_groups=group_list_dialog.select_all,
         is_main_select_all_active=main_view.is_select_all_active,
         clear_main_select_all=main_view.clear_select_all,
         has_list_selection=list_view.has_selection,
         clear_list_selection=list_view.clear_selection,
         has_category_selection=category_list_dialog.has_selection,
         clear_category_selection=category_list_dialog.clear_selection,
+        has_group_selection=group_list_dialog.has_selection,
+        clear_group_selection=group_list_dialog.clear_selection,
+        close_group_list=group_list_dialog.close,
         close_category_list=category_list_dialog.close,
         move_main_selection=main_view.move_selection,
         move_list_selection=list_view.move_selection,
         move_log_selection=log_view.move_selection,
         move_category_selection=category_list_dialog.move_selection,
+        move_group_selection=group_list_dialog.move_selection,
         refresh_all=refresh_all,
     )
     keyboard.build()
