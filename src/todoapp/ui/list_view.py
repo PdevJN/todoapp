@@ -9,11 +9,21 @@ from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, has_control_chars, has_ended, is_category_expired, is_done, is_skipped
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
-from todoapp.ui.formatting import SCHEDULE_LABELS, carried_badge_text, end_date_text, format_duration
+from todoapp.ui.formatting import (
+    SCHEDULE_LABELS,
+    carried_badge_text,
+    end_date_text,
+    format_duration,
+    format_group_remaining,
+    format_group_summary,
+)
 from todoapp.ui.item_links import build_link_entries, open_link
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 from todoapp.ui.table_layout import FIT_TABLE_CLASS, FIT_TABLE_CSS, fixed_width
 from todoapp.ui.vendor.sortable_table.sortable_table import SortableTable
+
+_GROUP_ALL = "__all__"
+_GROUP_NONE = "__none__"
 
 COLUMNS = [
     {"name": "name", "label": "アイテム名", "field": "name", "align": "left"},
@@ -56,6 +66,15 @@ class ListView:
                     label="基準日", value=date.today().isoformat()
                 ).props("type=date")
                 self._anchor_filter.on_value_change(self.render.refresh)
+                self._group_filter = (
+                    ui.select({_GROUP_ALL: "すべて"}, label="グループ", value=_GROUP_ALL)
+                    .classes("w-48")
+                    .mark("list-group-filter")
+                )
+                self._group_filter.on_value_change(self.render.refresh)
+            # 特定のグループで絞り込んでいる間だけ、そのグループの合計を表示する
+            self._group_summary_label = ui.label("").classes("text-sm text-gray-600").mark("list-group-summary")
+            self._group_summary_label.set_visibility(False)
             # 表はウィンドウ幅に収める(`ui/table_layout.py`)。アイテム名の列が残りの幅を取り、他の列は幅を固定する
             ui.add_css(FIT_TABLE_CSS)
             self.table = (
@@ -89,6 +108,10 @@ class ListView:
                             <q-tooltip max-width="20rem" style="word-break: break-all">
                                 {{ props.row.category_label }}<template v-if="props.row.category_expired"> — {{ props.row.category_expired_tip }}</template>
                             </q-tooltip>
+                        </q-badge>
+                        <q-badge v-if="props.row.group_label" :color="props.row.group_color" class="ellipsis" style="max-width: 100%">
+                            {{ props.row.group_label }}
+                            <q-tooltip max-width="20rem" style="word-break: break-all">{{ props.row.group_label }}</q-tooltip>
                         </q-badge>
                         <q-btn v-if="props.row.links.length" flat dense round size="sm" icon="link"
                                @click.stop="props.row.links.length === 1 && $parent.$emit('openLink', {id: props.row.id, link: props.row.links[0].id})">
@@ -201,6 +224,13 @@ class ListView:
         schedule_filter = set(self._schedule_filter.value or [])
         anchor_filter_value = self._anchor_filter.value
         anchor_filter = date.fromisoformat(anchor_filter_value) if anchor_filter_value else None
+        group_options = {_GROUP_ALL: "すべて", _GROUP_NONE: "グループなし"}
+        group_options.update({g.id: g.name for g in self._service.groups})
+        if self._group_filter.options != group_options:
+            self._group_filter.set_options(group_options)
+        if self._group_filter.value not in group_options:
+            self._group_filter.value = _GROUP_ALL  # 絞り込み中のグループが無くなった(削除・Undo)ら解除する
+        group_filter = self._group_filter.value
 
         rows = []
         for item in self._service.items:
@@ -211,6 +241,11 @@ class ListView:
             # 未定は基準日を持たないため、基準日の絞り込みでは除外しない
             is_undecided = item.schedule_type is ScheduleType.UNDECIDED
             if anchor_filter is not None and not is_undecided and item.anchor_date != anchor_filter:
+                continue
+            group = self._service.group_for_item(item.id)
+            if group_filter == _GROUP_NONE and group is not None:
+                continue
+            if group_filter not in (_GROUP_ALL, _GROUP_NONE) and item.group_id != group_filter:
                 continue
             cumulative = self._service.cumulative_seconds(item.id)
             remaining = self._service.remaining_seconds(item.id)
@@ -229,6 +264,8 @@ class ListView:
                     "ended": has_ended(item, today),
                     "cumulative": format_duration(cumulative),
                     "remaining": format_duration(remaining) if item.estimate_hours > 0 else "-",
+                    "group_label": group.name if group else "",
+                    "group_color": group.color if group else "grey",
                     "category_label": category.name if category else "未定",
                     "category_color": category.color if category else "grey",
                     "category_expired": bool(category and is_category_expired(category, today)),
@@ -241,3 +278,12 @@ class ListView:
             )
         self._rendered_ids = [str(row["id"]) for row in rows]
         self.table.update_rows(rows, clear_selection=False)
+        summary = next((s for s in self._service.group_summaries() if s.group.id == group_filter), None)
+        self._group_summary_label.set_visibility(summary is not None)
+        if summary is not None:
+            _, over = format_group_remaining(summary)
+            self._group_summary_label.set_text(f"{summary.group.name}: {format_group_summary(summary)}")
+            if over:
+                self._group_summary_label.classes(add="text-negative", remove="text-gray-600")
+            else:
+                self._group_summary_label.classes(add="text-gray-600", remove="text-negative")
