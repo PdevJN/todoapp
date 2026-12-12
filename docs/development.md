@@ -14,7 +14,7 @@ uv run mypy src test           # 型チェック(strict)
 ```
 src/todoapp/
 ├── domain/        # NiceGUIに依存しないドメインロジック
-│   ├── models.py            # TodoItem(完了日・グループ・難易度・区切りの色・繰り返しの間隔interval/NthWeekdayを含む)・Category・Group・LinkTemplate・ItemLink(URL組み立てresolve_link_url()・検証)・ExecutionRecord(手動記録・割り込みinterrupt_kind・from_interrupt)・is_done()/is_due_today()/DoneFilter等
+│   ├── models.py            # TodoItem(完了日・グループ・難易度・区切りの色・繰り返しの間隔interval/NthWeekdayを含む。見積りの付け忘れ判定needs_estimate()も)・Category・Group・LinkTemplate・ItemLink(URL組み立てresolve_link_url()・検証)・ExecutionRecord(手動記録・割り込みinterrupt_kind・from_interrupt)・is_done()/is_due_today()/DoneFilter等
 │   ├── service.py           # TodoService(実行・完了・集計・GAP・グループ・難易度・割り込み・繰り返しの設定等のユースケース)
 │   ├── undo.py              # Undo/Redoの履歴(Snapshot・UndoHistory。編集系の操作を50件まで)
 │   ├── record_layout.py     # 作業ログの時間編集の吸着ロジック(1分単位・隣接記録の境界へ密着)の純粋関数
