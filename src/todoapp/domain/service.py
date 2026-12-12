@@ -830,6 +830,32 @@ class TodoService:
         self._save()
         return group
 
+    def find_group_by_path(self, names: list[str]) -> Group | None:
+        """最上位から`names`の順に名前を辿った先のグループ(無ければNone)。"""
+        by_id = {g.id: g for g in self._data.groups}
+        parent_id: str | None = None
+        found: Group | None = None
+        for name in names:
+            found = next(
+                (g for g in self._data.groups if g.name == name and group_parent_id(by_id, g) == parent_id), None
+            )
+            if found is None:
+                return None
+            parent_id = found.id
+        return found
+
+    @undoable("グループを追加")
+    def add_group_path(self, names: list[str]) -> Group:
+        """`names`の階層を最上位から作る。既にある段は再利用し、最下位のグループを返す(全体で1件のUndo)。"""
+        parent_id: str | None = None
+        group: Group | None = None
+        for index, name in enumerate(names):
+            group = self.find_group_by_path(names[: index + 1]) or self.add_group(name, parent_id)
+            parent_id = group.id
+        if group is None:
+            raise ValueError("names is empty")
+        return group
+
     @undoable("グループを編集")
     def edit_group(self, group_id: str, *, name: str, color: str, parent_id: str | None) -> None:
         group = self._find_group(group_id)
@@ -931,7 +957,10 @@ class TodoService:
         summaries: list[GroupSummary] = []
         for group, depth in ordered_groups(groups):
             own = members_by_group.get(group.id, [])
-            members = own + [m for gid in group_descendant_ids(groups, group.id) for m in members_by_group.get(gid, [])]
+            # 循環で最上位へ回されたグループ(親は有効なのに深さ1)は、互いを足して二重計上しないよう子孫を含めない
+            orphan = depth == 1 and group_parent_id(by_id, group) is not None
+            descendants = set() if orphan else group_descendant_ids(groups, group.id)
+            members = own + [m for gid in descendants for m in members_by_group.get(gid, [])]
             total = _group_totals(members, cumulative)
             summaries.append(
                 GroupSummary(

@@ -193,6 +193,33 @@ def validate_group_name(name: str) -> str | None:
     return None
 
 
+GROUP_PATH_SEPARATOR_INPUT = "/"  # 入力欄で階層を区切る文字。名前に使うときは`\/`と書く
+GROUP_PATH_INPUT_MAX_LENGTH = (GROUP_NAME_MAX_LENGTH + 4) * GROUP_MAX_DEPTH  # 入力欄の長さ(区切り・エスケープの余裕込み)
+
+
+def parse_group_path(text: str) -> list[str]:
+    """`A / B / C`を段ごとの名前に分ける。`\\/`は文字の`/`、`\\\\`は`\\`。前後の空白は各段で除く(空の段は`""`のまま返す)。"""
+    names: list[str] = []
+    current: list[str] = []
+    chars = iter(text)
+    for char in chars:
+        if char == "\\":
+            nxt = next(chars, None)
+            if nxt in ("/", "\\"):
+                current.append(nxt)
+            else:
+                current.append(char)
+                if nxt is not None:
+                    current.append(nxt)
+        elif char == GROUP_PATH_SEPARATOR_INPUT:
+            names.append("".join(current).strip())
+            current = []
+        else:
+            current.append(char)
+    names.append("".join(current).strip())
+    return names
+
+
 def group_parent_id(groups_by_id: dict[str, Group], group: Group) -> str | None:
     """存在する親だけを返す。自分自身・存在しない親は最上位(None)として扱う。"""
     parent_id = group.parent_id

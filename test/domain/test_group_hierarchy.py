@@ -11,6 +11,7 @@ from todoapp.domain.models import (
     selectable_group_parents,
     validate_group_parent,
 )
+from todoapp.domain.service import TodoService
 
 
 def _tree() -> list[Group]:
@@ -82,3 +83,90 @@ def test_selectable_group_parents_excludes_self_descendants_and_too_deep() -> No
     groups = _tree()
     assert [(g.id, depth) for g, depth in selectable_group_parents(groups, "b")] == [("a", 1), ("d", 1)]
     assert [g.id for g, _ in selectable_group_parents(groups, None)] == ["a", "b", "e", "d"]
+
+
+def test_group_summaries_do_not_double_count_cyclic_groups() -> None:
+    from datetime import date, datetime
+
+    from todoapp.domain.models import AppData, Group, ScheduleType, TodoItem
+
+
+    class _Repo:
+        def load(self) -> AppData:
+            x = Group(name="X", id="x", parent_id="y")
+            y = Group(name="Y", id="y", parent_id="x")
+            item = TodoItem(name="i", schedule_type=ScheduleType.ONE_TIME, anchor_date=date(2026, 8, 30), group_id="x", estimate_hours=1.0)
+            return AppData(items=[item], records=[], groups=[x, y])
+
+        def save(self, data: AppData) -> None:
+            pass
+
+    service = TodoService(_Repo(), clock=lambda: datetime(2026, 8, 30, 12, 0, 0))
+
+    assert sum(s.item_count for s in service.group_summaries() if s.depth == 1) == 1
+
+
+def test_parse_group_path_splits_on_slash_and_trims() -> None:
+    from todoapp.domain.models import parse_group_path
+
+    assert parse_group_path("A") == ["A"]
+    assert parse_group_path(" A / B/C ") == ["A", "B", "C"]
+    assert parse_group_path("A//B") == ["A", "", "B"]
+    assert parse_group_path("") == [""]
+
+
+def test_parse_group_path_escapes() -> None:
+    from todoapp.domain.models import parse_group_path
+
+    assert parse_group_path(r"入出力\/設定") == ["入出力/設定"]
+    assert parse_group_path(r"A\\/B") == ["A\\", "B"]  # `\\`は`\`、その後の`/`は区切り
+    assert parse_group_path(r"A\B") == ["A\\B"]  # 特別でない`\`はそのまま
+    assert parse_group_path("A\\") == ["A\\"]
+    assert parse_group_path("A／B") == ["A／B"]  # 全角は区切りではない
+
+
+def _empty_service() -> TodoService:
+    from datetime import datetime
+
+    from todoapp.domain.models import AppData
+
+    class _Repo:
+        def load(self) -> AppData:
+            return AppData(items=[], records=[])
+
+        def save(self, data: AppData) -> None:
+            pass
+
+    return TodoService(_Repo(), clock=datetime.now)
+
+
+def test_add_group_path_creates_missing_levels_and_reuses_existing() -> None:
+    service = _empty_service()
+    a = service.add_group("A社")
+
+    leaf = service.add_group_path(["A社", "設計", "ログイン"])
+
+    names = {g.id: g.name for g in service.groups}
+    assert [g.name for g in service.groups] == ["A社", "設計", "ログイン"]
+    assert service.groups[0].id == a.id  # 既存を再利用
+    assert names[leaf.id] == "ログイン"
+    assert service.groups[2].parent_id == service.groups[1].id
+    assert service.groups[1].parent_id == a.id
+
+
+def test_add_group_path_is_one_undo_step() -> None:
+    service = _empty_service()
+
+    service.add_group_path(["A", "B", "C"])
+    service.undo()
+
+    assert service.groups == []
+
+
+def test_find_group_by_path() -> None:
+    service = _empty_service()
+    service.add_group_path(["A", "B"])
+
+    assert service.find_group_by_path(["A", "B"]) is not None
+    assert service.find_group_by_path(["B"]) is None
+    assert service.find_group_by_path(["A", "C"]) is None

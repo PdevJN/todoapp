@@ -1,5 +1,7 @@
 """メインパネル・編集一覧でのグループのバッジ・絞り込み・合計行。"""
 
+from typing import Any, cast
+
 from nicegui import ui
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
@@ -110,7 +112,7 @@ async def test_group_filter_resets_when_the_filtered_group_is_deleted(app_user: 
     app_user.find(kind=ui.button, content="削除する").click()
 
     [group_filter] = app_user.find(marker="list-group-filter").elements
-    await _wait_until(lambda: group_filter.value == "__all__", "絞り込みが解除されません")
+    await _wait_until(lambda: cast(Any, group_filter).value == "__all__", "絞り込みが解除されません")
     await _wait_until(lambda: {r["name"] for r in table.rows} == {"A", "B"}, "一覧が全件に戻りません")
 
 
@@ -138,3 +140,18 @@ async def test_main_badge_tooltip_shows_the_path_and_each_level(app_user: User, 
 
     text = "".join(t.text for t in app_user.find(kind=ui.tooltip).elements)
     assert "A社案件 / 設計" in text and "A社案件: " in text and "設計: " in text
+
+
+async def test_group_filter_labels_include_path_for_same_names(app_user: User, app_env: AppEnv) -> None:
+    a, b = Group(name="A社", id="a"), Group(name="B社", id="b")
+    a_design = Group(name="設計", id="ad", parent_id="a")
+    b_design = Group(name="設計", id="bd", parent_id="b")
+    app_env.seed(items=[make_item("X")], groups=[a, a_design, b, b_design])
+    await _open_list(app_user)
+
+    [group_filter] = app_user.find(marker="list-group-filter").elements
+    options = cast(Any, group_filter).options
+
+    assert options["ad"].endswith("(A社 / 設計)")
+    assert options["bd"].endswith("(B社 / 設計)")
+    assert options["a"] == "A社"

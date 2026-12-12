@@ -221,3 +221,34 @@ async def test_ctrl_and_shift_click_select_multiple_groups(app_user: User, app_e
     click(a)
     click(c, shiftKey=True)  # 範囲選択
     assert {r["id"] for r in table.selected} == {a.id, b.id, c.id}
+
+
+async def test_slash_path_creates_the_hierarchy_in_one_go(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(groups=[Group(name="A社案件", id="a")])
+    await _open(app_user)
+
+    app_user.find(content="新しいグループ名").type("A社案件 / テスト設計 / ログイン画面").trigger("keydown.enter.exact")
+
+    await _wait_until(lambda: len(app_env.todos().groups) == 3, "階層が作られません")
+    groups = {g.name: g for g in app_env.todos().groups}
+    assert groups["A社案件"].id == "a"
+    assert groups["テスト設計"].parent_id == "a"
+    assert groups["ログイン画面"].parent_id == groups["テスト設計"].id
+
+
+async def test_escaped_slash_is_a_literal_character(app_user: User, app_env: AppEnv) -> None:
+    await _open(app_user)
+
+    app_user.find(content="新しいグループ名").type(r"入出力\/設定").trigger("keydown.enter.exact")
+
+    await _wait_rows(app_user, 1)
+    assert [g.name for g in app_env.todos().groups] == ["入出力/設定"]
+
+
+async def test_invalid_path_creates_nothing(app_user: User, app_env: AppEnv) -> None:
+    await _open(app_user)
+
+    app_user.find(content="新しいグループ名").type("A / / C").trigger("keydown.enter.exact")
+
+    await app_user.should_see("グループ名を入力してください")
+    assert app_env.todos().groups == []

@@ -4,10 +4,10 @@ from collections.abc import Callable
 
 from nicegui import ui
 
-from todoapp.domain.models import GROUP_NAME_MAX_LENGTH, group_path_text
+from todoapp.domain.models import GROUP_PATH_INPUT_MAX_LENGTH, group_path_text
 from todoapp.domain.service import TodoService
 from todoapp.ui.dialog_base import DialogMixin
-from todoapp.ui.group_name_check import check_new_group_name
+from todoapp.ui.group_name_check import GROUP_PATH_HINT, check_new_group_path
 from todoapp.ui.group_pick_filter import filter_group_rows
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
@@ -42,10 +42,11 @@ class GroupPickDialog(DialogMixin):
             self._container = ui.column().classes("w-full gap-1").style("max-height: 50vh; overflow-y: auto")
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 self._new_group_input = ui.input(placeholder="新しいグループ名(追加して割り当て)").props(
-                    f"maxlength={GROUP_NAME_MAX_LENGTH}"
+                    f"maxlength={GROUP_PATH_INPUT_MAX_LENGTH}"
                 ).classes("flex-grow")
                 self._new_group_input.on("keydown.enter.exact", self._create_and_assign, js_handler=IME_SAFE_ENTER_HANDLER)
                 ui.button("追加", on_click=self._create_and_assign)
+            ui.label(GROUP_PATH_HINT).classes("text-xs text-grey-7")
             ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
 
     def open_for(self, item_ids: set[str]) -> None:
@@ -122,12 +123,11 @@ class GroupPickDialog(DialogMixin):
         self._assign(self._candidates[self._cursor])
 
     def _create_and_assign(self) -> None:
-        name = self._new_group_input.value.strip()
-        error = check_new_group_name(self._service, name)
+        names, error = check_new_group_path(self._service, self._new_group_input.value)
         if error is not None:
             ui.notify(error, type="warning")
             return
-        self._assign(self._service.add_group(name).id)
+        self._assign(self._service.add_group_path(names).id)
 
     def _assign(self, group_id: str | None) -> None:
         if group_id is not None and not self._service.group_exists(group_id):
