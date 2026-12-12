@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 
-from todoapp.domain.models import Category, DailyEstimate, LinkTemplate, TodoItem
+from todoapp.domain.models import Category, DailyEstimate, Group, LinkTemplate, TodoItem
 
 MAX_HISTORY = 50
 
@@ -15,6 +15,7 @@ class Snapshot:
     items: list[TodoItem]
     categories: list[Category]
     link_templates: list[LinkTemplate]
+    groups: list[Group] = field(default_factory=list)  # アイテムの所属と食い違わないよう一緒に戻す
     estimate_history: list[DailyEstimate] = field(default_factory=list)  # アイテムの編集と食い違わないよう一緒に戻す
 
 
