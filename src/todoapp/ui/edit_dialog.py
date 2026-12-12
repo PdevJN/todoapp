@@ -6,7 +6,10 @@ from datetime import date
 from nicegui import ui
 
 from todoapp.domain.models import (
+    DIFFICULTY_LABELS,
+    DIFFICULTY_UNSET_LABEL,
     ITEM_NAME_MAX_LENGTH,
+    Difficulty,
     Group,
     REPEATING_SCHEDULES,
     ScheduleType,
@@ -124,6 +127,15 @@ class EditDialog(DialogMixin):
                 ui.button("新規グループ", icon="add", on_click=lambda: self._open_group_create(self._on_group_created)).props(
                     "flat dense"
                 )
+            self._difficulty_select = (
+                ui.select(
+                    {None: DIFFICULTY_UNSET_LABEL, **{d.value: label for d, label in DIFFICULTY_LABELS.items()}},
+                    label="難易度",
+                    value=None,
+                )
+                .classes("w-full")
+                .mark("edit-difficulty")
+            )
             self._link_editor.build()
             with ui.row().classes("w-full justify-between mt-2"):
                 ui.button("削除", on_click=self._delete).props("flat color=negative")
@@ -154,6 +166,7 @@ class EditDialog(DialogMixin):
         )
         self._category_select.set_options(category_options, value=item.category_id)
         self._set_group_options(item.group_id)
+        self._difficulty_select.value = item.difficulty.value if item.difficulty is not None else None
         self._link_editor.load(item.links, self._service.link_templates)
         self._update_anchor_visibility()
         self._update_work_balance()
@@ -227,6 +240,8 @@ class EditDialog(DialogMixin):
         if group_id is not None and not self._service.group_exists(group_id):
             ui.notify("選んだグループが見つかりません(別の画面で削除された可能性があります)", type="warning")
             return
+        difficulty_value = self._difficulty_select.value
+        difficulty = Difficulty(difficulty_value) if difficulty_value else None
         # 1回の保存は、Undoでも1件として戻せるようにまとめる
         with self._service.undo_group("アイテムを編集"):
             self._service.edit_item(
@@ -245,6 +260,7 @@ class EditDialog(DialogMixin):
             self._service.set_item_end_date(self._item_id, end_date)
             self._service.set_item_category(self._item_id, self._category_select.value)
             self._service.set_items_group([self._item_id], group_id)
+            self._service.set_items_difficulty([self._item_id], difficulty)
             self._service.set_item_links(self._item_id, links)
         self.dialog.close()
         self._refresh_all()

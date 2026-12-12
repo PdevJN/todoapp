@@ -8,7 +8,7 @@ from nicegui.elements.dark_mode import DarkMode
 from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
@@ -469,6 +469,9 @@ class MainView:
                 path = [self._group_summaries[g.id] for g in group_path(self._service.groups, group.id) if g.id in self._group_summaries]
                 with ui.badge(group.name).props(f"color={group.color}").classes("ellipsis").style("max-width: 12rem"):
                     ui.tooltip(format_group_tooltip(path)).style("white-space: pre-line")
+            if item.difficulty is not None:
+                with ui.badge(DIFFICULTY_LABELS[item.difficulty]).props(f"color={DIFFICULTY_COLORS[item.difficulty]}"):
+                    ui.tooltip(f"難易度: {DIFFICULTY_LABELS[item.difficulty]}")
             skipped = is_skipped(item, view_date)
             name_classes = "font-medium"
             if is_done(item, view_date):

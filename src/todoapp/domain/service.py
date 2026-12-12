@@ -14,6 +14,7 @@ from todoapp.domain.models import (
     AppData,
     Category,
     DailyEstimate,
+    Difficulty,
     DoneFilter,
     ExecutionRecord,
     Group,
@@ -85,6 +86,18 @@ class ItemGapRow(NamedTuple):
     gap_seconds: float | None  # 累積経過時間 - 見積り(超過が正)
     done: bool = False
     today_estimate_seconds: int | None = None  # 本日だけの限定見積り(未設定は`None`)
+    difficulty: Difficulty | None = None
+
+
+class DifficultySummary(NamedTuple):
+    """難易度ごとの集計1行分。`gap_seconds`は見積りがあるアイテムだけの累積−見積り(1件も無ければ`None`)。"""
+
+    difficulty: Difficulty | None
+    item_count: int
+    estimate_seconds: int | None
+    cumulative_seconds: float
+    gap_seconds: float | None
+    estimated_count: int
 
 
 class GroupTotals(NamedTuple):
@@ -942,12 +955,17 @@ class TodoService:
             return None
         return next((g for g in self._data.groups if g.id == item.group_id), None)
 
-    def group_summaries(self) -> list[GroupSummary]:
-        """全グループの合計(深さ優先の順)。記録は1回だけ走査する。親は子孫のアイテムを足し上げる。"""
+    def _cumulative_by_item(self) -> dict[str, float]:
+        """アイテムごとの累積経過時間(全期間。実行中の分を含む)。"""
         now = self._clock()
         cumulative: dict[str, float] = {}
         for record in self._data.records:
             cumulative[record.item_id] = cumulative.get(record.item_id, 0.0) + record.elapsed_seconds(now)
+        return cumulative
+
+    def group_summaries(self) -> list[GroupSummary]:
+        """全グループの合計(深さ優先の順)。記録は1回だけ走査する。親は子孫のアイテムを足し上げる。"""
+        cumulative = self._cumulative_by_item()
         groups = self._data.groups
         by_id = {g.id: g for g in groups}
         members_by_group: dict[str, list[TodoItem]] = {}
@@ -981,6 +999,37 @@ class TodoService:
             if summary.group.id == group_id:
                 return summary
         raise KeyError(group_id)
+
+    @undoable("難易度の設定")
+    def set_items_difficulty(self, item_ids: Iterable[str], difficulty: Difficulty | None) -> None:
+        ids = set(item_ids)
+        for item in self._data.items:
+            if item.id in ids:
+                item.difficulty = difficulty
+        self._save()
+
+    def difficulty_summaries(self) -> list[DifficultySummary]:
+        """難易度(易・中・難・未設定)ごとの合計。累積は全アイテム、GAPは見積りがあるアイテムだけで数える。"""
+        cumulative = self._cumulative_by_item()
+        summaries: list[DifficultySummary] = []
+        for difficulty in (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD, None):
+            members = [item for item in self._data.items if item.difficulty is difficulty]
+            # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める
+            estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
+            estimated = [item for item in members if estimates[item.id] > 0]
+            estimate_total = sum(estimates[item.id] for item in estimated)
+            estimated_cumulative = sum(cumulative.get(item.id, 0.0) for item in estimated)
+            summaries.append(
+                DifficultySummary(
+                    difficulty=difficulty,
+                    item_count=len(members),
+                    estimate_seconds=estimate_total if estimated else None,
+                    cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in members),
+                    gap_seconds=estimated_cumulative - estimate_total if estimated else None,
+                    estimated_count=len(estimated),
+                )
+            )
+        return summaries
 
     @undoable("リンクテンプレートを追加")
     def add_link_template(self, name: str, url_template: str) -> LinkTemplate:
@@ -1120,11 +1169,19 @@ class TodoService:
             if estimate > 0:
                 rows.append(
                     ItemGapRow(
-                        item.name, today_seconds, cumulative, estimate, cumulative - estimate, done, today_estimate
+                        item.name,
+                        today_seconds,
+                        cumulative,
+                        estimate,
+                        cumulative - estimate,
+                        done,
+                        today_estimate,
+                        item.difficulty,
                     )
                 )
             else:
-                rows.append(ItemGapRow(item.name, today_seconds, cumulative, None, None, done, today_estimate))
+                rows.append(ItemGapRow(item.name, today_seconds, cumulative, None, None, done, today_estimate, item.difficulty)
+                )
         return rows
 
     def kind_today_totals(self, today: date) -> dict[str, float]:

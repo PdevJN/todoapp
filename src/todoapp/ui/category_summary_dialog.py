@@ -6,8 +6,14 @@ from typing import Any
 
 from nicegui import ui
 
-from todoapp.domain.models import Category
-from todoapp.domain.service import GroupSummary, ItemGapRow, TodoService
+from todoapp.domain.models import (
+    DIFFICULTY_CHART_COLORS,
+    DIFFICULTY_COLORS,
+    DIFFICULTY_LABELS,
+    DIFFICULTY_UNSET_LABEL,
+    Category,
+)
+from todoapp.domain.service import DifficultySummary, GroupSummary, ItemGapRow, TodoService
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
     DONE_TEXT_CLASSES,
@@ -23,6 +29,7 @@ UNCATEGORIZED_COLOR = "#9e9e9e"
 _TAB_CATEGORY = "カテゴリ別"
 _TAB_ITEM = "アイテム別"
 _TAB_GROUP = "グループ別"
+_TAB_DIFFICULTY = "難易度別"
 _TAB_WORK = "稼働集計"
 # valueは秒。カテゴリ別は一覧と同じHH:MM:SSで表示する
 _CATEGORY_TOOLTIP_FORMATTER = (
@@ -84,6 +91,25 @@ def group_pie_data(summaries: list[GroupSummary]) -> list[dict[str, Any]]:
     ]
 
 
+def difficulty_pie_data(summaries: list[DifficultySummary]) -> list[dict[str, Any]]:
+    """難易度ごとの累積合計(秒。全アイテム)を円グラフの系列データにする。0秒の難易度は除外し、色は難易度の色(未設定はグレー)。"""
+    data: list[dict[str, Any]] = []
+    for s in summaries:
+        if s.cumulative_seconds <= 0:
+            continue
+        name = DIFFICULTY_LABELS[s.difficulty] if s.difficulty is not None else DIFFICULTY_UNSET_LABEL
+        color = DIFFICULTY_CHART_COLORS[s.difficulty] if s.difficulty is not None else UNCATEGORIZED_COLOR
+        data.append(
+            {
+                "name": name,
+                "value": s.cumulative_seconds,
+                "itemStyle": {"color": color},
+                "tooltip": f"{name}  累積 {format_duration(s.cumulative_seconds)}・{s.item_count}件 / GAP {format_gap(s.gap_seconds)}",
+            }
+        )
+    return data
+
+
 class CategorySummaryDialog(DialogMixin):
     def __init__(
         self,
@@ -96,7 +122,7 @@ class CategorySummaryDialog(DialogMixin):
         self._selected_key: str | None = None
         self._built = False
         # グラフの表示状態はタブごとに独立して持つ
-        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_WORK: False}
+        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_DIFFICULTY: False, _TAB_WORK: False}
         self._collapsed_groups: set[str] = set()  # 折りたたんだグループ(開くたびに空から)
         self.work_panel = WorkSummaryPanel(service, get_standard_work_hours, get_overtime_target_hours, holidays)
 
@@ -116,6 +142,7 @@ class CategorySummaryDialog(DialogMixin):
                 self.category_tab = ui.tab(_TAB_CATEGORY)
                 self.item_tab = ui.tab(_TAB_ITEM)
                 self.group_tab = ui.tab(_TAB_GROUP)
+                self.difficulty_tab = ui.tab(_TAB_DIFFICULTY)
                 self.work_tab = ui.tab(_TAB_WORK)
             # タブの領域が縮められると、はみ出した内容(稼働日の格子の下の方など)がクリップされて押せなくなる。
             # 縮めずに内容の高さを保ち、ダイアログ(カード)側をスクロールさせる
@@ -138,6 +165,11 @@ class CategorySummaryDialog(DialogMixin):
                         _CATEGORY_TOOLTIP_FORMATTER, "累積のあるグループがありません"
                     )
                     self.group_container = ui.column().classes("w-full gap-0")
+                with ui.tab_panel(self.difficulty_tab).classes("p-0 gap-2"):
+                    self.difficulty_pie_container, self.difficulty_pie_chart, self.difficulty_pie_empty_label = (
+                        self._build_pie(_GAP_TOOLTIP_FORMATTER, "累積のある難易度がありません")
+                    )
+                    self.difficulty_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.work_tab).classes("p-0 gap-2"):
                     self.work_panel.build()
             ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
@@ -151,7 +183,7 @@ class CategorySummaryDialog(DialogMixin):
         return container, chart, empty_label
 
     def open(self) -> None:
-        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_WORK: False}
+        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_DIFFICULTY: False, _TAB_WORK: False}
         self._collapsed_groups = set()  # 折りたたんだグループ(開くたびに空から)
         self.tabs.set_value(_TAB_CATEGORY)
         self.work_panel.reset()
@@ -164,6 +196,7 @@ class CategorySummaryDialog(DialogMixin):
         self._refresh_pie(self._service.category_today_all_totals(today))
         self._refresh_items(self._service.item_gap_rows(today))
         self._refresh_groups(self._service.group_summaries())
+        self._refresh_difficulties(self._service.difficulty_summaries())
         if self.is_open():
             self.work_panel.refresh()
         categories_by_id = {c.id: c for c in self._service.categories}
@@ -228,6 +261,40 @@ class CategorySummaryDialog(DialogMixin):
                 ):
                     self._render_group_row(summary.as_direct(), False, direct=True)
 
+    def _refresh_difficulties(self, summaries: list[DifficultySummary]) -> None:
+        self._update_pie(self.difficulty_pie_chart, self.difficulty_pie_empty_label, difficulty_pie_data(summaries))
+        self.difficulty_container.clear()
+        with self.difficulty_container:
+            with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
+                ui.label("難易度").classes("col")
+                for label in ("件数", "見積り合計", "累積合計"):
+                    ui.label(label).classes(_ITEM_NUMBER_CLASSES)
+                with ui.label("GAP").classes("w-36 text-right font-mono px-1"):
+                    ui.tooltip("見積りがあるアイテムだけの 累積 − 見積り の和(見積り未設定は含めない)")
+            for summary in summaries:
+                self._render_difficulty_row(summary)
+
+    def _render_difficulty_row(self, summary: DifficultySummary) -> None:
+        with ui.row().classes(_ITEM_ROW_CLASSES):
+            with ui.row().classes("col items-center no-wrap gap-0"):
+                if summary.difficulty is not None:
+                    ui.badge(DIFFICULTY_LABELS[summary.difficulty]).props(f"color={DIFFICULTY_COLORS[summary.difficulty]}")
+                else:
+                    ui.label(DIFFICULTY_UNSET_LABEL).classes("text-gray-500")
+            ui.label(str(summary.item_count)).classes(_ITEM_NUMBER_CLASSES)
+            ui.label(_format_optional(summary.estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
+            ui.label(format_duration(summary.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
+            gap_text = format_gap(summary.gap_seconds)
+            if summary.gap_seconds is not None:
+                gap_text += f" ({summary.estimated_count}件)"
+            gap_label = ui.label(gap_text).classes("w-36 text-right font-mono px-1 rounded")
+            if summary.gap_seconds is not None:
+                with gap_label:
+                    ui.tooltip(f"見積りがあるアイテム {summary.estimated_count}件の 累積 − 見積り")
+            background = gap_background(summary.gap_seconds, summary.estimate_seconds)
+            if background is not None:
+                gap_label.style(f"background: {background}")
+
     def _is_hidden_group(self, group_id: str, parent_of: dict[str, str | None]) -> bool:
         parent = parent_of.get(group_id)
         seen: set[str] = set()
@@ -272,6 +339,7 @@ class CategorySummaryDialog(DialogMixin):
     def _render_item_header(self) -> None:
         with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
             ui.label("アイテム名").classes("col")
+            ui.label("難易度").classes("w-12 text-center")
             for label in ("本日", "累積", "見積り", "GAP"):
                 ui.label(label).classes(_ITEM_NUMBER_CLASSES)
 
@@ -281,6 +349,8 @@ class CategorySummaryDialog(DialogMixin):
             # 長い名前は`...`で省略されるため、マウスオーバーで全文を表示する(作業ログと同じ)
             with ui.label(row.name).classes(name_classes):
                 ui.tooltip(row.name)
+            difficulty_text = DIFFICULTY_LABELS[row.difficulty] if row.difficulty is not None else "-"
+            ui.label(difficulty_text).classes("w-12 text-center")
             ui.label(format_duration(row.today_seconds)).classes(_ITEM_NUMBER_CLASSES)
             ui.label(_format_optional(row.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
             ui.label(format_estimate_cell(row.estimate_seconds, row.today_estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
@@ -298,6 +368,7 @@ class CategorySummaryDialog(DialogMixin):
         self.pie_container.set_visibility(self._pie_visible[_TAB_CATEGORY])
         self.gap_pie_container.set_visibility(self._pie_visible[_TAB_ITEM])
         self.group_pie_container.set_visibility(self._pie_visible[_TAB_GROUP])
+        self.difficulty_pie_container.set_visibility(self._pie_visible[_TAB_DIFFICULTY])
         self.work_panel.chart_container.set_visibility(self._pie_visible[_TAB_WORK])
         # 表示中の円グラフは、選択中と分かるよう表示中のタブでのボタンの色を変える
         self.pie_button.props(f"color={'primary' if self._pie_visible[self.tabs.value] else 'grey'}")

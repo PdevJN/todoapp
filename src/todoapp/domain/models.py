@@ -151,6 +151,27 @@ class ItemLink:
         )
 
 
+class Difficulty(str, Enum):
+    EASY = "easy"
+    NORMAL = "normal"
+    HARD = "hard"
+
+
+DIFFICULTY_LABELS = {Difficulty.EASY: "易", Difficulty.NORMAL: "中", Difficulty.HARD: "難"}
+DIFFICULTY_UNSET_LABEL = "未設定"
+# バッジ(Quasarの色名)と円グラフ(16進)の色。易=水色、中=薄緑色、難=赤色
+DIFFICULTY_COLORS = {Difficulty.EASY: "light-blue", Difficulty.NORMAL: "light-green", Difficulty.HARD: "red"}
+DIFFICULTY_CHART_COLORS = {Difficulty.EASY: "#03a9f4", Difficulty.NORMAL: "#8bc34a", Difficulty.HARD: "#f44336"}
+
+
+def parse_difficulty(value: object) -> Difficulty | None:
+    """保存値を難易度にする。無い・不明な値は未設定(`None`)。"""
+    try:
+        return Difficulty(value)
+    except ValueError:
+        return None
+
+
 def has_control_chars(text: str) -> bool:
     # 制御文字(Cc)・書式制御文字(Cf: ゼロ幅文字など)・行/段落区切り(Zl・Zp)を禁止する
     return any(unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp") for ch in text)
@@ -454,11 +475,12 @@ class TodoItem:
     skip_date: date | None = None  # スキップした日(繰り返しのアイテムのみ有効)。判定はis_skipped()を使う
     carried_from: date | None = None  # 初めて繰り越したときの元の基準日(当日のアイテムのみ有効)
     end_date: date | None = None  # 繰り返しの最終日(この日まで実行対象。繰り返しのアイテムのみ有効)。判定はhas_ended()を使う
+    difficulty: Difficulty | None = None  # 難易度(未設定は`None`)。見積りと実績の振り返りに使う
     links: list[ItemLink] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
             "schedule_type": self.schedule_type.value,
@@ -474,6 +496,9 @@ class TodoItem:
             "end_date": self.end_date.isoformat() if self.end_date else None,
             "links": [link.to_dict() for link in self.links],
         }
+        if self.difficulty is not None:
+            data["difficulty"] = self.difficulty.value
+        return data
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> TodoItem:
@@ -496,6 +521,7 @@ class TodoItem:
             skip_date=date.fromisoformat(skip_date) if skip_date else None,
             carried_from=date.fromisoformat(carried_from) if carried_from else None,
             end_date=date.fromisoformat(end_date) if end_date else None,
+            difficulty=parse_difficulty(data.get("difficulty")),
             links=[ItemLink.from_dict(link) for link in data.get("links", [])],
         )
 

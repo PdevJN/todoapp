@@ -7,7 +7,7 @@ from datetime import date
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, DIFFICULTY_UNSET_LABEL, ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
 from todoapp.ui.formatting import (
@@ -25,6 +25,13 @@ from todoapp.ui.vendor.sortable_table.sortable_table import SortableTable
 
 _GROUP_ALL = "__all__"
 _GROUP_NONE = "__none__"
+_DIFFICULTY_ALL = "__all__"
+_DIFFICULTY_NONE = "__none__"
+_DIFFICULTY_OPTIONS = {
+    _DIFFICULTY_ALL: "すべて",
+    _DIFFICULTY_NONE: DIFFICULTY_UNSET_LABEL,
+    **{d.value: label for d, label in DIFFICULTY_LABELS.items()},
+}
 
 COLUMNS = [
     {"name": "name", "label": "アイテム名", "field": "name", "align": "left"},
@@ -73,6 +80,12 @@ class ListView:
                     .mark("list-group-filter")
                 )
                 self._group_filter.on_value_change(self.render.refresh)
+                self._difficulty_filter = (
+                    ui.select(_DIFFICULTY_OPTIONS, label="難易度", value=_DIFFICULTY_ALL)
+                    .classes("w-32")
+                    .mark("list-difficulty-filter")
+                )
+                self._difficulty_filter.on_value_change(self.render.refresh)
             # 特定のグループで絞り込んでいる間だけ、そのグループの合計を表示する
             self._group_summary_label = ui.label("").classes("text-sm text-gray-600").mark("list-group-summary")
             self._group_summary_label.set_visibility(False)
@@ -113,6 +126,10 @@ class ListView:
                         <q-badge v-if="props.row.group_label" :color="props.row.group_color" class="ellipsis" style="max-width: 100%">
                             {{ props.row.group_label }}
                             <q-tooltip max-width="20rem" style="word-break: break-all">{{ props.row.group_label }}</q-tooltip>
+                        </q-badge>
+                        <q-badge v-if="props.row.difficulty_label" :color="props.row.difficulty_color">
+                            {{ props.row.difficulty_label }}
+                            <q-tooltip>難易度: {{ props.row.difficulty_label }}</q-tooltip>
                         </q-badge>
                         <q-btn v-if="props.row.links.length" flat dense round size="sm" icon="link"
                                @click.stop="props.row.links.length === 1 && $parent.$emit('openLink', {id: props.row.id, link: props.row.links[0].id})">
@@ -238,6 +255,7 @@ class ListView:
         if self._group_filter.value not in group_options:
             self._group_filter.value = _GROUP_ALL  # 絞り込み中のグループが無くなった(削除・Undo)ら解除する
         group_filter = self._group_filter.value
+        difficulty_filter = self._difficulty_filter.value
         # 上の段を選ぶと、その下のグループのアイテムも含めて絞り込む
         filter_ids = {group_filter} | group_descendant_ids(self._service.groups, group_filter) if group_filter in groups_by_id else set()
 
@@ -255,6 +273,9 @@ class ListView:
             if group_filter == _GROUP_NONE and group is not None:
                 continue
             if group_filter not in (_GROUP_ALL, _GROUP_NONE) and item.group_id not in filter_ids:
+                continue
+            item_difficulty = item.difficulty.value if item.difficulty is not None else _DIFFICULTY_NONE
+            if difficulty_filter != _DIFFICULTY_ALL and item_difficulty != difficulty_filter:
                 continue
             cumulative = self._service.cumulative_seconds(item.id)
             remaining = self._service.remaining_seconds(item.id)
@@ -275,6 +296,8 @@ class ListView:
                     "remaining": format_duration(remaining) if item.estimate_hours > 0 else "-",
                     "group_label": group.name if group else "",
                     "group_color": group.color if group else "grey",
+                    "difficulty_label": DIFFICULTY_LABELS[item.difficulty] if item.difficulty is not None else "",
+                    "difficulty_color": DIFFICULTY_COLORS[item.difficulty] if item.difficulty is not None else "grey",
                     "category_label": category.name if category else "未定",
                     "category_color": category.color if category else "grey",
                     "category_expired": bool(category and is_category_expired(category, today)),
