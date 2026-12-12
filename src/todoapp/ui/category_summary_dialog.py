@@ -7,14 +7,22 @@ from typing import Any
 from nicegui import ui
 
 from todoapp.domain.models import Category
-from todoapp.domain.service import ItemGapRow, TodoService
+from todoapp.domain.service import GroupSummary, ItemGapRow, TodoService
 from todoapp.ui.dialog_base import DialogMixin
-from todoapp.ui.formatting import DONE_TEXT_CLASSES, format_duration, format_estimate_cell, format_gap, gap_background
+from todoapp.ui.formatting import (
+    DONE_TEXT_CLASSES,
+    format_duration,
+    format_estimate_cell,
+    format_gap,
+    format_group_remaining,
+    gap_background,
+)
 from todoapp.ui.work_summary_panel import WorkSummaryPanel
 
 UNCATEGORIZED_COLOR = "#9e9e9e"
 _TAB_CATEGORY = "カテゴリ別"
 _TAB_ITEM = "アイテム別"
+_TAB_GROUP = "グループ別"
 _TAB_WORK = "稼働集計"
 # valueは秒。カテゴリ別は一覧と同じHH:MM:SSで表示する
 _CATEGORY_TOOLTIP_FORMATTER = (
@@ -67,6 +75,15 @@ def gap_pie_data(rows: list[ItemGapRow]) -> list[dict[str, Any]]:
     return data
 
 
+def group_pie_data(summaries: list[GroupSummary]) -> list[dict[str, Any]]:
+    """グループごとの累積合計(秒)を円グラフの系列データにする。0秒のグループは除外し、色はグループの色。"""
+    return [
+        {"name": s.group.name, "value": s.cumulative_seconds, "itemStyle": {"color": s.group.color}}
+        for s in summaries
+        if s.cumulative_seconds > 0
+    ]
+
+
 class CategorySummaryDialog(DialogMixin):
     def __init__(
         self,
@@ -79,7 +96,7 @@ class CategorySummaryDialog(DialogMixin):
         self._selected_key: str | None = None
         self._built = False
         # グラフの表示状態はタブごとに独立して持つ
-        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_WORK: False}
+        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_WORK: False}
         self.work_panel = WorkSummaryPanel(service, get_standard_work_hours, get_overtime_target_hours, holidays)
 
     def build(self) -> None:
@@ -97,6 +114,7 @@ class CategorySummaryDialog(DialogMixin):
             with ui.tabs(on_change=self._on_tab_change).classes("w-full") as self.tabs:
                 self.category_tab = ui.tab(_TAB_CATEGORY)
                 self.item_tab = ui.tab(_TAB_ITEM)
+                self.group_tab = ui.tab(_TAB_GROUP)
                 self.work_tab = ui.tab(_TAB_WORK)
             # タブの領域が縮められると、はみ出した内容(稼働日の格子の下の方など)がクリップされて押せなくなる。
             # 縮めずに内容の高さを保ち、ダイアログ(カード)側をスクロールさせる
@@ -114,6 +132,11 @@ class CategorySummaryDialog(DialogMixin):
                         _GAP_TOOLTIP_FORMATTER, "GAPのあるアイテムがありません"
                     )
                     self.item_container = ui.column().classes("w-full gap-0")
+                with ui.tab_panel(self.group_tab).classes("p-0 gap-2"):
+                    self.group_pie_container, self.group_pie_chart, self.group_pie_empty_label = self._build_pie(
+                        _CATEGORY_TOOLTIP_FORMATTER, "累積のあるグループがありません"
+                    )
+                    self.group_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.work_tab).classes("p-0 gap-2"):
                     self.work_panel.build()
             ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
@@ -127,7 +150,7 @@ class CategorySummaryDialog(DialogMixin):
         return container, chart, empty_label
 
     def open(self) -> None:
-        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_WORK: False}
+        self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_WORK: False}
         self.tabs.set_value(_TAB_CATEGORY)
         self.work_panel.reset()
         self.refresh()
@@ -138,6 +161,7 @@ class CategorySummaryDialog(DialogMixin):
         category_totals = self._service.category_today_totals(today)
         self._refresh_pie(self._service.category_today_all_totals(today))
         self._refresh_items(self._service.item_gap_rows(today))
+        self._refresh_groups(self._service.group_summaries())
         if self.is_open():
             self.work_panel.refresh()
         categories_by_id = {c.id: c for c in self._service.categories}
@@ -177,6 +201,36 @@ class CategorySummaryDialog(DialogMixin):
             for row in rows:
                 self._render_item_row(row)
 
+    def _refresh_groups(self, summaries: list[GroupSummary]) -> None:
+        self._update_pie(self.group_pie_chart, self.group_pie_empty_label, group_pie_data(summaries))
+        self.group_container.clear()
+        with self.group_container:
+            if not summaries:
+                ui.label("グループはまだありません").classes("text-gray-400 italic")
+                return
+            with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
+                ui.label("グループ").classes("col")
+                for label in ("件数", "見積り合計", "累積合計"):
+                    ui.label(label).classes(_ITEM_NUMBER_CLASSES)
+                ui.label("残り").classes("w-36 text-right font-mono px-1")
+            for summary in summaries:
+                self._render_group_row(summary)
+
+    def _render_group_row(self, summary: GroupSummary) -> None:
+        remaining_text, _ = format_group_remaining(summary)
+        with ui.row().classes(_ITEM_ROW_CLASSES):
+            with ui.label(summary.group.name).classes("col font-medium ellipsis"):
+                ui.tooltip(summary.group.name)
+            ui.label(str(summary.item_count)).classes(_ITEM_NUMBER_CLASSES)
+            ui.label(_format_optional(summary.estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
+            ui.label(format_duration(summary.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
+            remaining_label = ui.label(remaining_text).classes("w-36 text-right font-mono px-1 rounded")
+            # `アイテム別`のGAPと同じ赤(超過)/青(余り)の濃淡。GAP = 累積合計 − 見積り合計 = −残り
+            remaining = summary.remaining_seconds
+            background = gap_background(-remaining if remaining is not None else None, summary.estimate_seconds)
+            if background is not None:
+                remaining_label.style(f"background: {background}")
+
     def _render_item_header(self) -> None:
         with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
             ui.label("アイテム名").classes("col")
@@ -205,6 +259,7 @@ class CategorySummaryDialog(DialogMixin):
     def _apply_pie_visibility(self) -> None:
         self.pie_container.set_visibility(self._pie_visible[_TAB_CATEGORY])
         self.gap_pie_container.set_visibility(self._pie_visible[_TAB_ITEM])
+        self.group_pie_container.set_visibility(self._pie_visible[_TAB_GROUP])
         self.work_panel.chart_container.set_visibility(self._pie_visible[_TAB_WORK])
         # 表示中の円グラフは、選択中と分かるよう表示中のタブでのボタンの色を変える
         self.pie_button.props(f"color={'primary' if self._pie_visible[self.tabs.value] else 'grey'}")

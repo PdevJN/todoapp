@@ -1,6 +1,9 @@
-from todoapp.domain.models import Category
-from todoapp.domain.service import ItemGapRow
-from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, gap_pie_data, pie_chart_data
+from nicegui.testing import User
+
+from test.ui.harness import AppEnv, make_item, press, select_tab, shows
+from todoapp.domain.models import Category, Group, ScheduleType
+from todoapp.domain.service import GroupSummary, ItemGapRow
+from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, gap_pie_data, group_pie_data, pie_chart_data
 
 
 def test_pie_chart_data_uses_category_name_color_and_seconds() -> None:
@@ -66,3 +69,28 @@ def test_gap_pie_data_excludes_rows_without_gap_or_with_zero_gap() -> None:
 
 def test_gap_pie_data_is_empty_without_rows() -> None:
     assert gap_pie_data([]) == []
+
+
+def test_group_pie_data_uses_cumulative_seconds_and_group_color_and_skips_zero() -> None:
+    summaries = [
+        GroupSummary(Group(name="設計", color="teal"), 2, 5 * 3600, 3600.0, 0),
+        GroupSummary(Group(name="空", color="red"), 0, None, 0.0, 0),
+    ]
+
+    assert group_pie_data(summaries) == [{"name": "設計", "value": 3600.0, "itemStyle": {"color": "teal"}}]
+
+
+async def test_summary_dialog_group_tab_lists_groups(app_user: User, app_env: AppEnv) -> None:
+    group = Group(name="テスト設計")
+    app_env.seed(
+        items=[make_item("ログイン画面", ScheduleType.ONE_TIME, estimate_hours=2.0, group_id=group.id)],
+        groups=[group],
+    )
+    await app_user.open("/")
+
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+    select_tab(app_user, "グループ別")
+
+    await shows(app_user, "テスト設計")
+    await shows(app_user, "02:00:00")
