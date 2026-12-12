@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from todoapp.domain.models import DEFAULT_INTERRUPT_KINDS
 from todoapp.repository.safe_io import atomic_write_text, quarantine
 
 Theme = Literal["auto", "light", "dark"]
@@ -63,6 +64,17 @@ def _parse_nearby_task_minutes(value: Any) -> int:
     return value
 
 
+def _parse_interrupt_kinds(value: Any) -> list[str]:
+    # 空配列・空文字・文字列以外・重複を含む場合は、設定が壊れているとみなして既定に戻す
+    valid = (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(kind, str) and kind.strip() for kind in value)
+        and len(set(value)) == len(value)
+    )
+    return [kind.strip() for kind in value] if valid else list(DEFAULT_INTERRUPT_KINDS)
+
+
 def theme_to_dark_mode_value(theme: Theme) -> bool | None:
     if theme == "light":
         return False
@@ -88,6 +100,7 @@ class AppConfig:
     suspend_detection: bool = False  # スリープ等で処理が止まった場合に実行を停止するか
     over_estimate_sound: bool = True  # 見積り超過の通知で音を鳴らすか
     nearby_task_minutes: int = DEFAULT_NEARBY_TASK_MINUTES  # 実行記録の追加で、前後に表示するタスクの範囲(分。0で表示しない)
+    interrupt_kinds: list[str] = field(default_factory=lambda: list(DEFAULT_INTERRUPT_KINDS))  # 割り込みの種類(編集画面は別途)
 
 
 class ConfigRepository:
@@ -112,6 +125,7 @@ class ConfigRepository:
             suspend_detection=_parse_suspend_detection(raw.get("suspend_detection")),
             over_estimate_sound=_parse_over_estimate_sound(raw.get("over_estimate_sound")),
             nearby_task_minutes=_parse_nearby_task_minutes(raw.get("nearby_task_minutes")),
+            interrupt_kinds=_parse_interrupt_kinds(raw.get("interrupt_kinds")),
         )
 
     def save(self, config: AppConfig) -> None:
@@ -123,5 +137,6 @@ class ConfigRepository:
             "suspend_detection": config.suspend_detection,
             "over_estimate_sound": config.over_estimate_sound,
             "nearby_task_minutes": config.nearby_task_minutes,
+            "interrupt_kinds": config.interrupt_kinds,
         }
         atomic_write_text(self._path, json.dumps(payload, ensure_ascii=False, indent=2))

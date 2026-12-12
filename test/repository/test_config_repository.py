@@ -223,3 +223,20 @@ def test_load_falls_back_to_30_for_invalid_nearby_task_minutes(tmp_path: Path) -
     for invalid in (-1, 1441, 1.5, "30", True, None):
         path.write_text(json.dumps({"nearby_task_minutes": invalid}), encoding="utf-8")
         assert ConfigRepository(path=path).load().nearby_task_minutes == 30
+
+
+def test_interrupt_kinds_default_and_round_trip(tmp_path: Path) -> None:
+    repository = ConfigRepository(path=tmp_path / "config.json")
+    assert repository.load().interrupt_kinds == ["会議", "仕事", "調整", "会話"]
+
+    repository.save(AppConfig(interrupt_kinds=["会議", "電話"]))
+
+    assert repository.load().interrupt_kinds == ["会議", "電話"]
+
+
+def test_invalid_interrupt_kinds_fall_back_to_default(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    invalid: object
+    for invalid in ("会議", [], [""], ["a", 3], ["a", "a"], None, 5):
+        path.write_text(json.dumps({"interrupt_kinds": invalid}), encoding="utf-8")
+        assert ConfigRepository(path=path).load().interrupt_kinds == ["会議", "仕事", "調整", "会話"]

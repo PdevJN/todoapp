@@ -30,6 +30,9 @@ GROUP_PATH_SEPARATOR = " / "
 CATEGORY_KIND_MAX_LENGTH = 20
 CATEGORY_PRJ_CODE_MAX_LENGTH = 20
 UNCATEGORIZED_NAME = "未定"
+DEFAULT_INTERRUPT_KINDS = ("会議", "仕事", "調整", "会話")
+INTERRUPT_NAME = "割り込み"  # 割り込みの記録の名前(種類を付ける前)
+INTERRUPT_UNCLASSIFIED_LABEL = "未分類"  # 種類を付けていない割り込みの表示名
 MANUAL_ITEM_ID_PREFIX = "manual:"  # 手動記録の`item_id`の接頭辞(アイテムを持たない記録の合成キー)
 _PRJ_CODE_PATTERN = re.compile(r"[A-Za-z0-9_.\-]*")
 LINK_TEMPLATE_NAME_MAX_LENGTH = 30
@@ -535,6 +538,7 @@ class ExecutionRecord:
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     manual: bool = False  # 手動で追加した記録(アイテムを持たない)
     category_id: str | None = None  # 手動記録のカテゴリ。通常の記録はアイテムのカテゴリを使う
+    interrupt_kind: str | None = None  # 割り込みの種類。Noneは割り込みでない、""は未分類の割り込み
 
     @property
     def is_running(self) -> bool:
@@ -555,6 +559,8 @@ class ExecutionRecord:
         if self.manual:
             data["manual"] = True
             data["category_id"] = self.category_id
+        if self.interrupt_kind is not None:
+            data["interrupt_kind"] = self.interrupt_kind
         return data
 
     @staticmethod
@@ -568,6 +574,7 @@ class ExecutionRecord:
             end_time=datetime.fromisoformat(end_time) if end_time else None,
             manual=bool(data.get("manual", False)),
             category_id=data.get("category_id"),
+            interrupt_kind=kind if isinstance(kind := data.get("interrupt_kind"), str) else None,
         )
 
 

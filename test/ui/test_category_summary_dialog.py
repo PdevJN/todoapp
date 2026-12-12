@@ -2,8 +2,8 @@ from nicegui.testing import User
 
 from test.ui.harness import AppEnv, hides, make_item, press, select_tab, shows
 from todoapp.domain.models import Category, Difficulty, Group, ScheduleType
-from todoapp.domain.service import DifficultySummary, GroupSummary, ItemGapRow
-from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, difficulty_pie_data, gap_pie_data, group_pie_data, pie_chart_data
+from todoapp.domain.service import DifficultySummary, InterruptTotals, GroupSummary, ItemGapRow
+from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, difficulty_pie_data, gap_pie_data, group_pie_data, interrupt_pie_data, pie_chart_data
 
 
 def test_pie_chart_data_uses_category_name_color_and_seconds() -> None:
@@ -197,3 +197,44 @@ async def test_item_tab_shows_the_difficulty_column(app_user: User, app_env: App
     select_tab(app_user, "アイテム別")
 
     await shows(app_user, "難易度")
+
+
+def test_interrupt_pie_data_has_kind_slices_and_a_planned_slice() -> None:
+    totals = InterruptTotals([("会議", 2, 2700.0), ("仕事", 0, 0.0), ("", 1, 600.0), ("電話", 1, 300.0)], 3600.0)
+
+    data = interrupt_pie_data(totals)
+
+    assert [d["name"] for d in data] == ["会議", "未分類", "電話", "予定タスク"]  # 0秒は含めない
+    assert [d["value"] for d in data] == [2700.0, 600.0, 300.0, 3600.0]
+    assert data[1]["itemStyle"] == {"color": UNCATEGORIZED_COLOR}
+    assert data[3]["itemStyle"] == {"color": "#1976d2"}
+
+
+def test_interrupt_pie_data_is_empty_without_any_time() -> None:
+    assert interrupt_pie_data(InterruptTotals([("会議", 0, 0.0)], 0.0)) == []
+
+
+async def test_interrupt_tab_lists_kinds_and_totals(app_user: User, app_env: AppEnv) -> None:
+    from datetime import datetime, timedelta
+
+    from todoapp.domain.models import ExecutionRecord
+
+    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    record = ExecutionRecord(
+        item_id="manual:x",
+        item_name="会議",
+        start_time=start,
+        end_time=start + timedelta(minutes=30),
+        manual=True,
+        interrupt_kind="会議",
+    )
+    app_env.seed(records=[record])
+    await app_user.open("/")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+
+    select_tab(app_user, "割り込み別")
+
+    await shows(app_user, "割り込み合計")
+    await shows(app_user, "00:30:00")
+    await shows(app_user, "未分類")

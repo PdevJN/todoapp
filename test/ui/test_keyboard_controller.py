@@ -671,3 +671,30 @@ def test_cmd_a_still_selects_all_and_does_not_open_the_group_pick(h: Harness) ->
     h.press("a", meta=True)
     assert h.called("select_all_main_items")
     assert not h.called("open_group_pick")
+
+
+def test_i_toggles_the_interrupt_on_the_main_screen(h: Harness) -> None:
+    h.press("i")
+
+    assert h.called("toggle_interrupt")
+
+
+def test_i_is_ignored_while_a_dialog_is_open(h: Harness) -> None:
+    h.set_true("is_dialog_open")
+    h.press("i")
+
+    assert not h.called("toggle_interrupt")
+
+
+def test_i_is_ignored_on_the_list_screen(h: Harness) -> None:
+    h.state.screen = Screen.LIST
+    h.press("i")
+
+    assert not h.called("toggle_interrupt")
+
+
+def test_i_is_ignored_while_viewing_another_day(h: Harness) -> None:
+    h.state.view_date = date.today() - timedelta(days=1)
+    h.press("i")
+
+    assert not h.called("toggle_interrupt")

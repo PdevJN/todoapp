@@ -188,6 +188,9 @@ class CalendarView(DialogMixin):
                 event.update(_MANUAL_COLORS)
                 category_name = category.name if category is not None else "未定"
                 event["extendedProps"]["tooltip"] = f"手動追加 / カテゴリ {category_name} / {tooltip}"
+                if record.interrupt_kind is not None:
+                    kind_text = record.interrupt_kind or "未分類"
+                    event["extendedProps"]["tooltip"] = f"割り込み: {kind_text} / {event['extendedProps']['tooltip']}"
             events.append(event)
         return events
 
