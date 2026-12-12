@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -56,6 +56,15 @@ class AppEnv:
 def make_item(name: str, schedule_type: ScheduleType = ScheduleType.DAILY, **kwargs: Any) -> TodoItem:
     kwargs.setdefault("anchor_date", date.today())
     return TodoItem(name=name, schedule_type=schedule_type, **kwargs)
+
+
+def minutes_ago(minutes: float) -> datetime:
+    """現在から`minutes`分前(秒未満は切り捨て)。本日の0:00より前にはならない。
+
+    0:00を跨ぐ記録は日ごとに分割されるため、0時台に「N分前」を使うテストが不安定になるのを防ぐ。
+    """
+    now = datetime.now().replace(microsecond=0)
+    return max(now - timedelta(minutes=minutes), datetime.combine(now.date(), time.min))
 
 
 def make_record(item: TodoItem, start: datetime, end: datetime | None) -> ExecutionRecord:

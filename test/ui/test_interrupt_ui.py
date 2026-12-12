@@ -8,18 +8,24 @@ import pytest
 from nicegui.testing import User
 
 from test.domain.test_interrupt import _service
-from test.ui.harness import AppEnv, _wait_until, click_displayed, hides, make_item, press, set_value, shows
+from test.ui.harness import AppEnv, _wait_until, click_displayed, hides, make_item, minutes_ago, press, set_value, shows
 from todoapp.domain.models import Category, ExecutionRecord, Group, ScheduleType
 from todoapp.ui.interrupt_dialog import interrupt_candidates
 
 
+def _end_within_today(start: datetime) -> datetime:
+    """開始の5分後。ただし現在(と0:00の跨ぎ)を越えないよう、開始から現在までの半分を上限にする。"""
+    elapsed = (datetime.now() - start).total_seconds()
+    return start + timedelta(seconds=min(300, int(elapsed / 2)))
+
+
 def _interrupt_record(**kwargs: object) -> ExecutionRecord:
-    start = datetime.now().replace(microsecond=0) - timedelta(minutes=10)
+    start = minutes_ago(10)
     record = ExecutionRecord(
         item_id="",
         item_name="割り込み",
         start_time=start,
-        end_time=start + timedelta(minutes=5),
+        end_time=_end_within_today(start),
         manual=True,
         interrupt_kind="",
     )
@@ -127,8 +133,8 @@ async def _open_log(user: User) -> None:
 
 async def test_log_shows_the_kind_badge_and_an_assign_button(app_user: User, app_env: AppEnv) -> None:
     classified = _interrupt_record(interrupt_kind="会議", item_name="会議")
-    unclassified = _interrupt_record(start_time=datetime.now().replace(microsecond=0) - timedelta(minutes=30))
-    unclassified.end_time = unclassified.start_time + timedelta(minutes=5)
+    unclassified = _interrupt_record(start_time=minutes_ago(30))
+    unclassified.end_time = _end_within_today(unclassified.start_time)
     app_env.seed(records=[classified, unclassified])
     await _open_log(app_user)
 
