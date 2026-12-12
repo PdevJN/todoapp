@@ -302,3 +302,81 @@ def test_record_before_and_after_skip_interrupts() -> None:
     assert before is not None and (before.item_name, before.interrupt_kind) == ("設計", None)
     assert after is not None and after.start_time == datetime(2026, 12, 12, 9, 50, 0)
     assert service.record_before(datetime(2026, 12, 12, 9, 41, 0), 5) is None  # 範囲内の非割り込みが無ければ出さない
+
+
+# --- 付け替え後の再割り振り(from_interrupt) --------------------------------------------------
+
+
+def _assigned_record(service: TodoService, clock: object, item_name: str = "設計") -> tuple[ExecutionRecord, str]:
+    item = service.add_item(item_name, ScheduleType.ONE_TIME, TODAY)
+    record = service.start_interrupt()
+    clock.now = datetime(2026, 12, 12, 11, 0, 0)  # type: ignore[attr-defined]
+    service.stop_interrupt()
+    service.assign_interrupt_to_item(record.id, item.id)
+    return record, item.id
+
+
+def test_from_interrupt_round_trips_and_is_written_only_when_true() -> None:
+    plain = ExecutionRecord(item_id="a", item_name="a", start_time=START)
+    marked = ExecutionRecord(item_id="a", item_name="a", start_time=START, from_interrupt=True)
+
+    assert "from_interrupt" not in plain.to_dict()
+    assert ExecutionRecord.from_dict(marked.to_dict()).from_interrupt is True
+    assert ExecutionRecord.from_dict(plain.to_dict()).from_interrupt is False
+
+
+def test_assigning_marks_the_record_as_from_interrupt() -> None:
+    service, clock = _service()
+
+    record, _ = _assigned_record(service, clock)
+
+    assert record.from_interrupt is True
+    assert record.manual is False
+
+
+def test_an_assigned_record_can_be_moved_to_another_item_and_keeps_the_mark() -> None:
+    service, clock = _service()
+    record, first_id = _assigned_record(service, clock)
+    other = service.add_item("レビュー", ScheduleType.ONE_TIME, TODAY)
+
+    service.assign_interrupt_to_item(record.id, other.id)
+
+    assert (record.item_id, record.item_name, record.from_interrupt) == (other.id, "レビュー", True)
+    assert service.cumulative_seconds(first_id) == 0
+    assert service.cumulative_seconds(other.id) == 3600
+
+
+def test_an_assigned_record_can_go_back_to_an_interrupt_kind() -> None:
+    service, clock = _service()
+    record, item_id = _assigned_record(service, clock)
+
+    service.set_interrupt_kind(record.id, "会議")
+
+    assert (record.manual, record.interrupt_kind, record.item_name, record.from_interrupt) == (True, "会議", "会議", False)
+    assert record.item_id == f"manual:{record.id}"
+    assert service.cumulative_seconds(item_id) == 0
+
+
+def test_a_plain_record_is_still_rejected() -> None:
+    service, _ = _service()
+    item = service.add_item("設計", ScheduleType.ONE_TIME, TODAY)
+    service.start(item.id)
+    service.stop_running()
+    normal = next(r for r in service.records if r.item_id == item.id)
+
+    with pytest.raises(ValueError):
+        service.assign_interrupt_to_item(normal.id, item.id)
+
+
+def test_midnight_split_keeps_from_interrupt() -> None:
+    service, clock = _service(datetime(2026, 12, 12, 23, 50, 0))
+    item = service.add_item("設計", ScheduleType.DAILY, TODAY)
+    service.start(item.id)
+    running = service.running_record()
+    assert running is not None
+    running.from_interrupt = True
+    clock.now = datetime(2026, 12, 13, 0, 10, 0)
+
+    service.keep_alive(detect_suspend=False)
+
+    assert [r.from_interrupt for r in service.records] == [True, True]

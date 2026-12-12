@@ -76,7 +76,7 @@ class InterruptDialog(DialogMixin):
 
     def open_for(self, record_id: str) -> None:
         record = next((r for r in self._service.records if r.id == record_id), None)
-        if record is None or record.interrupt_kind is None or record.end_time is None:
+        if record is None or (record.interrupt_kind is None and not record.from_interrupt) or record.end_time is None:
             return
         self._record_id = record_id
         options: dict[str | None, str] = {None: UNCATEGORIZED_NAME}

@@ -297,6 +297,11 @@ class LogView(DialogMixin):
                     ui.badge(kind_text).props("color=orange-2 text-color=orange-10").classes("shrink-0").mark(
                         f"log-interrupt-badge-{record.id}"
                     )
+                if record.from_interrupt:
+                    with ui.badge("割り込み").props("color=orange-2 text-color=orange-10").classes("shrink-0").mark(
+                        f"log-from-interrupt-badge-{record.id}"
+                    ):
+                        ui.tooltip("割り込みから付け替えた記録")
                 with ui.label(record.item_name).classes("font-medium truncate min-w-0"):
                     ui.tooltip(record.item_name)
             with ui.row().classes("items-center gap-1 no-wrap shrink-0 ml-auto"):
@@ -315,7 +320,7 @@ class LogView(DialogMixin):
                 edit_button.on("click.stop", lambda rid=record.id: self._open_timeline_edit(rid))
                 edit_button.set_enabled(record.end_time is not None)
                 edit_button.tooltip("カレンダーで時間を編集")
-                if record.interrupt_kind is not None:
+                if record.interrupt_kind is not None or record.from_interrupt:
                     assign_button = ui.button(icon="call_split").props("flat dense round size=sm")
                     assign_button.on("click.stop", lambda rid=record.id: self._open_interrupt_assign(rid))
                     assign_button.set_enabled(record.end_time is not None)

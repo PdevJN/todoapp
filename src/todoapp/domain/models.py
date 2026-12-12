@@ -645,6 +645,7 @@ class ExecutionRecord:
     manual: bool = False  # 手動で追加した記録(アイテムを持たない)
     category_id: str | None = None  # 手動記録のカテゴリ。通常の記録はアイテムのカテゴリを使う
     interrupt_kind: str | None = None  # 割り込みの種類。Noneは割り込みでない、""は未分類の割り込み
+    from_interrupt: bool = False  # 割り込みから予定タスクへ付け替えた記録(あとで振り分け直せるように残す印)
 
     @property
     def is_running(self) -> bool:
@@ -667,6 +668,8 @@ class ExecutionRecord:
             data["category_id"] = self.category_id
         if self.interrupt_kind is not None:
             data["interrupt_kind"] = self.interrupt_kind
+        if self.from_interrupt:
+            data["from_interrupt"] = True
         return data
 
     @staticmethod
@@ -681,6 +684,7 @@ class ExecutionRecord:
             manual=bool(data.get("manual", False)),
             category_id=data.get("category_id"),
             interrupt_kind=kind if isinstance(kind := data.get("interrupt_kind"), str) else None,
+            from_interrupt=data.get("from_interrupt") is True,
         )
 
 
