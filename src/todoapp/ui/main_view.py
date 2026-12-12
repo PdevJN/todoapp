@@ -8,7 +8,7 @@ from nicegui.elements.dark_mode import DarkMode
 from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, divider_rgb, divider_text_color, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, divider_rgb, divider_text_color, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
@@ -528,6 +528,10 @@ class MainView:
                     )
             if item.estimate_hours > 0:
                 ui.label(f"見積り {format_estimate(item.estimate_hours)}").classes("text-gray-400 text-sm")
+            elif needs_estimate(item, view_date) and today_estimate_seconds(item, today) is None:
+                # 本日の見積りは実際の今日だけ有効なので、別の日の表示中でも、設定済みなら出さない
+                with ui.badge("見積りなし").props("outline color=orange"):
+                    ui.tooltip("見積り未設定(編集で設定できます)")
             today_estimate = today_estimate_seconds(item, today)
             if today_estimate is not None:
                 ui.label(f"本日の見積り {format_estimate(today_estimate / 3600)}").classes("text-gray-400 text-sm")

@@ -748,6 +748,19 @@ def is_skipped(item: TodoItem, today: date) -> bool:
     return item.schedule_type in REPEATING_SCHEDULES and item.skip_date == today
 
 
+def needs_estimate(item: TodoItem, today: date) -> bool:
+    """見積りの付け忘れか。見積り・本日の見積りとも未設定で、完了・スキップ・区切り・未定・終了日経過のいずれでもないアイテム。"""
+    return (
+        item.estimate_hours <= 0
+        and today_estimate_seconds(item, today) is None
+        and not is_divider(item)
+        and item.schedule_type is not ScheduleType.UNDECIDED
+        and not is_done(item, today)
+        and not is_skipped(item, today)
+        and not has_ended(item, today)
+    )
+
+
 def today_estimate_seconds(item: TodoItem, today: date) -> int | None:
     """本日だけの限定見積り(秒)。設定した日以外、または未設定の場合は`None`。"""
     # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める
