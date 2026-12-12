@@ -18,6 +18,31 @@ export default {
       loadResource(window.path_prefix + `${this.resourcePath}/ja.global.min.js`),
     );
     this.options.eventClick = (info) => this.$emit("click", { info });
+    // upstream(zauberzeug/nicegui examples/fullcalendar)には無い処理。日・週表示(timeGrid)の
+    // 空き枠のダブルクリックを通知する。FullCalendarにダブルクリックのイベントは無いため、
+    // dateClickが同じ日の中で400ms以内に2回続いたものをダブルクリックとみなす。dateClickの時刻は
+    // 枠(30分)単位なので、1分単位の時刻は、日の列の高さに対するクリック位置の比率から求める
+    // (slotMinTime・slotMaxTimeを指定していない前提で、列は0:00〜24:00)。月表示では何もしない
+    let lastSlotClick = null;
+    this.options.dateClick = (info) => {
+      if (!info.view.type.startsWith("timeGrid")) return;
+      const frame = info.dayEl.querySelector(".fc-timegrid-col-frame");
+      if (!frame) return;
+      const rect = frame.getBoundingClientRect();
+      const ratio = Math.min(Math.max((info.jsEvent.clientY - rect.top) / rect.height, 0), 1);
+      const minutes = Math.min(Math.floor(ratio * 1440), 1439);
+      const day = new Date(info.date.getFullYear(), info.date.getMonth(), info.date.getDate(), 0, minutes);
+      const now = Date.now();
+      if (lastSlotClick && now - lastSlotClick.at < 400 && lastSlotClick.day === day.toDateString()) {
+        lastSlotClick = null;
+        const p = (n) => String(n).padStart(2, "0");
+        this.$emit("slot_dblclick", {
+          start: `${day.getFullYear()}-${p(day.getMonth() + 1)}-${p(day.getDate())}T${p(day.getHours())}:${p(day.getMinutes())}:00`,
+        });
+      } else {
+        lastSlotClick = { at: now, day: day.toDateString() };
+      }
+    };
     // upstream(zauberzeug/nicegui examples/fullcalendar)には無い処理。祝日の日付に
     // マウスオーバーすると、ブラウザ既定のツールチップ(title属性)で祝日名を表示する。
     // 常時表示する小さな文字での追記は視認性が悪かったため、ホバー時のみの表示にしている。

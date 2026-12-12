@@ -6,7 +6,7 @@ from datetime import date, datetime, time
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
-from todoapp.domain.record_layout import fit_to_gap, snap_end_out, snap_start_out
+from todoapp.domain.record_layout import default_new_record_range, fit_to_gap, snap_end_out, snap_start_out
 from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, UNCATEGORIZED_NAME, ExecutionRecord, validate_manual_record
 from todoapp.domain.service import TodoService
 from todoapp.repository.config_repository import DEFAULT_NEARBY_TASK_MINUTES
@@ -77,8 +77,12 @@ class ManualRecordDialog(DialogMixin):
                 ui.button("キャンセル", on_click=self.dialog.close).props("flat")
                 ui.button("追加", on_click=self.submit)
 
-    def open_for(self, day: date) -> None:
-        """`day`を日付の初期値にしてフォームを開く。"""
+    def open_for(self, day: date, start: datetime | None = None) -> None:
+        """`day`を日付の初期値にしてフォームを開く。
+
+        `start`(カレンダーの空き枠のダブルクリック)があれば、開始・終了の初期値も入れる。
+        終了は、開始から30分後と次の記録の開始の早いほう(`default_new_record_range()`)。
+        """
         options: dict[str, str] = {"": UNCATEGORIZED_NAME}
         for category in self._service.selectable_categories():
             label = f"{category.name}({category.prj_code})" if category.prj_code else category.name
@@ -89,6 +93,12 @@ class ManualRecordDialog(DialogMixin):
         self._name_input.value = ""
         self._start_input.value = ""
         self._end_input.value = ""
+        if start is not None:
+            first, last = default_new_record_range(start, self._others(day))
+            if last.date() != first.date():
+                last = datetime.combine(first.date(), time(23, 59, 59))  # 24:00は入力欄で表せないため、その日の終わり
+            self._start_input.value = first.strftime("%H:%M:%S")
+            self._end_input.value = last.strftime("%H:%M:%S")
         self._refresh_neighbors()
         self.dialog.open()
 

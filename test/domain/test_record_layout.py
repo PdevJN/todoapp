@@ -217,3 +217,48 @@ def test_snap_rounds_fractional_seconds_away_from_the_record() -> None:
     assert snap_start_out(at(9, 30), record) == at(10, 0, 1)
     assert snap_end_out(at(9, 30), record) == at(9, 0, 0)
     assert fit_to_gap(at(9, 30), at(11), record) == (at(10, 0, 1), at(11))
+
+
+def test_default_new_record_range_is_thirty_minutes_without_neighbors() -> None:
+    from datetime import datetime
+
+    from todoapp.domain.record_layout import default_new_record_range
+
+    start = datetime(2026, 12, 16, 10, 20)
+
+    assert default_new_record_range(start, []) == (start, datetime(2026, 12, 16, 10, 50))
+
+
+def test_default_new_record_range_stops_at_the_next_record_start() -> None:
+    from datetime import datetime
+
+    from todoapp.domain.record_layout import default_new_record_range
+
+    start = datetime(2026, 12, 16, 10, 20)
+    others = [(datetime(2026, 12, 16, 10, 40), datetime(2026, 12, 16, 12, 0))]
+
+    assert default_new_record_range(start, others) == (start, datetime(2026, 12, 16, 10, 40))
+
+
+def test_default_new_record_range_ignores_records_that_are_already_over_or_far_away() -> None:
+    from datetime import datetime
+
+    from todoapp.domain.record_layout import default_new_record_range
+
+    start = datetime(2026, 12, 16, 10, 20)
+    others = [
+        (datetime(2026, 12, 16, 9, 0), datetime(2026, 12, 16, 10, 0)),
+        (datetime(2026, 12, 16, 13, 0), datetime(2026, 12, 16, 13, 30)),
+    ]
+
+    assert default_new_record_range(start, others) == (start, datetime(2026, 12, 16, 10, 50))
+
+
+def test_default_new_record_range_is_capped_at_midnight() -> None:
+    from datetime import datetime
+
+    from todoapp.domain.record_layout import default_new_record_range
+
+    start = datetime(2026, 12, 16, 23, 50)
+
+    assert default_new_record_range(start, []) == (start, datetime(2026, 12, 17, 0, 0))

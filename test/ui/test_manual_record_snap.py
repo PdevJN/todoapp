@@ -112,3 +112,51 @@ async def test_submit_fits_to_earliest_gap_then_adds_on_second_press(
 
         assert dialog.submit() is True
     assert len(service.records) == 2
+
+
+async def test_open_for_with_a_start_fills_start_and_a_thirty_minute_end(
+    dialog_env: tuple[User, TodoService, ManualRecordDialog],
+) -> None:
+    user, _, dialog = dialog_env
+    assert user.client is not None
+    with user.client:
+        dialog.open_for(DAY, _at(10, 20))
+
+    assert dialog._start_input.value == "10:20:00"  # noqa: SLF001
+    assert dialog._end_input.value == "10:50:00"  # noqa: SLF001
+
+
+async def test_open_for_with_a_start_ends_at_the_next_record(
+    dialog_env: tuple[User, TodoService, ManualRecordDialog],
+) -> None:
+    user, service, dialog = dialog_env
+    service.add_manual_record(None, "次", _at(10, 40), _at(12))
+    assert user.client is not None
+    with user.client:
+        dialog.open_for(DAY, _at(10, 20))
+
+    assert dialog._end_input.value == "10:40:00"  # noqa: SLF001
+    assert dialog._name_input.value == ""  # noqa: SLF001  前後のタスク名は自動では入れない
+
+
+async def test_open_for_with_a_start_near_midnight_ends_at_the_end_of_the_day(
+    dialog_env: tuple[User, TodoService, ManualRecordDialog],
+) -> None:
+    user, _, dialog = dialog_env
+    assert user.client is not None
+    with user.client:
+        dialog.open_for(DAY, _at(23, 50))
+
+    assert dialog._end_input.value == "23:59:59"  # noqa: SLF001
+
+
+async def test_open_for_without_a_start_leaves_the_times_empty(
+    dialog_env: tuple[User, TodoService, ManualRecordDialog],
+) -> None:
+    user, _, dialog = dialog_env
+    assert user.client is not None
+    with user.client:
+        dialog.open_for(DAY)
+
+    assert dialog._start_input.value == ""  # noqa: SLF001
+    assert dialog._end_input.value == ""  # noqa: SLF001
