@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from todoapp.domain.models import REPEATING_SCHEDULES, ScheduleType, TodoItem
+from todoapp.domain.models import REPEATING_SCHEDULES, NthWeekday, ScheduleType, TodoItem, next_due_dates
 from todoapp.domain.service import GroupSummary
 
 SCHEDULE_LABELS = {
@@ -115,6 +115,45 @@ WEEKDAY_LABELS = ("月", "火", "水", "木", "金", "土", "日")
 def format_weekday(day: date) -> str:
     """日付の曜日を`(月)`の形式で返す。"""
     return f"({WEEKDAY_LABELS[day.weekday()]})"
+
+
+WEEKDAY_NAMES = "月火水木金土日"
+
+
+def nth_weekday_label(nth_weekday: NthWeekday) -> str:
+    nth = "最終" if nth_weekday.nth == -1 else f"第{nth_weekday.nth}"
+    return f"{nth}{WEEKDAY_NAMES[nth_weekday.weekday]}曜"
+
+
+def schedule_label(item: TodoItem) -> str:
+    """スケジュールのバッジ・列の文言。間隔1・日付指定は従来どおり(毎日・週次・月次)。"""
+    base = SCHEDULE_LABELS[item.schedule_type.value]
+    interval = item.interval
+    if item.schedule_type is ScheduleType.DAILY and interval > 1:
+        return "隔日" if interval == 2 else f"{interval}日おき"
+    if item.schedule_type is ScheduleType.WEEKLY and interval > 1:
+        return "隔週" if interval == 2 else f"{interval}週おき"
+    if item.schedule_type is ScheduleType.MONTHLY:
+        parts = []
+        if interval > 1:
+            parts.append(f"{interval}か月おき")
+        if item.nth_weekday is not None:
+            parts.append(nth_weekday_label(item.nth_weekday))
+        return " ".join(parts) if parts else base
+    return base
+
+
+def format_next_dates(days: list[date]) -> str:
+    """次の対象日の表示文言。無ければ`なし`。"""
+    text = "・".join(f"{day.strftime('%m/%d')}{format_weekday(day)}" for day in days)
+    return f"次の対象日: {text}" if days else "次の対象日: なし"
+
+
+def next_due_text(item: TodoItem, today: date) -> str | None:
+    """スケジュールのバッジのマウスオーバー用。繰り返し以外と、間隔1の毎日(常に対象)は出さない。"""
+    if item.schedule_type not in REPEATING_SCHEDULES or (item.schedule_type is ScheduleType.DAILY and item.interval < 2):
+        return None
+    return format_next_dates(next_due_dates(item, today, 3))
 
 
 def carried_badge_text(item: TodoItem) -> str | None:

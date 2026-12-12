@@ -10,22 +10,29 @@ from todoapp.domain.models import (
     DIFFICULTY_UNSET_LABEL,
     DIVIDER_DEFAULT_COLOR,
     ITEM_NAME_MAX_LENGTH,
+    MAX_SCHEDULE_INTERVAL,
     Difficulty,
     Group,
+    TodoItem,
+    NthWeekday,
     REPEATING_SCHEDULES,
     ScheduleType,
     group_path_text,
+    next_due_dates,
     is_divider,
     ordered_groups,
     today_estimate_seconds,
     validate_divider_color,
     validate_end_date,
     validate_item_name,
+    validate_schedule_interval,
 )
 from todoapp.domain.service import TodoService
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
     SCHEDULE_LABELS,
+    WEEKDAY_NAMES,
+    format_next_dates,
     estimate_to_hours_minutes,
     format_work_balance,
     hours_minutes_to_estimate,
@@ -37,8 +44,10 @@ from todoapp.ui.link_rows_editor import LinkRowsEditor
 # ChoiceElement.update()と競合しクライアントに反映されないことがあるため避ける)
 _CATEGORY_LABEL_SEP = "\x1f"
 
-# 基準日を使わないスケジュール(基準日の入力欄を隠す)
-_NO_ANCHOR_SCHEDULES = {ScheduleType.DAILY.value, ScheduleType.UNDECIDED.value}
+# 基準日を使わないスケジュール(基準日の入力欄を隠す)。間隔1の毎日も使わない(_uses_anchor)
+_NO_ANCHOR_SCHEDULES = {ScheduleType.UNDECIDED.value}
+
+_INTERVAL_UNITS = {ScheduleType.DAILY: "日おき", ScheduleType.WEEKLY: "週おき", ScheduleType.MONTHLY: "か月おき"}
 
 
 def _category_label(name: str, prj_code: str = "", kind: str = "", color: str = "grey") -> str:
@@ -76,7 +85,30 @@ class EditDialog(DialogMixin):
                 value=ScheduleType.ONE_TIME.value,
             ).classes("w-full").mark("edit-schedule")
             self._schedule_select.on_value_change(self._update_anchor_visibility)
-            self._anchor_input = ui.input(label="基準日").props("type=date").classes("w-full")
+            self._interval_input = (
+                ui.number(label="間隔", min=1, max=MAX_SCHEDULE_INTERVAL, step=1, precision=0, value=1)
+                .classes("w-full")
+                .mark("edit-interval")
+            )
+            self._interval_input.on_value_change(self._update_anchor_visibility)
+            self._month_mode_select = (
+                ui.select({"day": "日付(基準日と同じ日)", "nth": "第N曜日"}, label="指定方法", value="day")
+                .classes("w-full")
+                .mark("edit-month-mode")
+            )
+            self._month_mode_select.on_value_change(self._update_anchor_visibility)
+            with ui.row().classes("w-full no-wrap gap-2") as self._nth_row:
+                self._nth_select = (
+                    ui.select({1: "第1", 2: "第2", 3: "第3", 4: "第4", -1: "最終"}, label="第N", value=1)
+                    .classes("flex-grow")
+                    .mark("edit-nth")
+                )
+                self._nth_weekday_select = (
+                    ui.select({i: f"{name}曜" for i, name in enumerate(WEEKDAY_NAMES)}, label="曜日", value=0)
+                    .classes("flex-grow")
+                    .mark("edit-nth-weekday")
+                )
+            self._anchor_input = ui.input(label="基準日").props("type=date").classes("w-full").mark("edit-anchor")
             # 繰り返しの最終日(空欄は期限なし)。当日・未定では隠し、保存すると消える
             self._end_date_input = (
                 ui.input(label="終了日(空欄は期限なし)").props("type=date clearable").classes("w-full").mark("edit-end-date")
@@ -87,6 +119,9 @@ class EditDialog(DialogMixin):
             self._divider_color_input = (
                 ui.color_input(label="区切りの色", value=DIVIDER_DEFAULT_COLOR).classes("w-full").mark("edit-divider-color")
             )
+            self._next_dates_label = ui.label("").classes("text-sm text-gray-600").mark("edit-next-dates")
+            for changing in (self._nth_select, self._nth_weekday_select, self._anchor_input, self._end_date_input):
+                changing.on_value_change(self._update_next_dates)
             self._estimate_row = ui.row().classes("w-full items-center no-wrap gap-2")
             with self._estimate_row:
                 ui.label("見積り").classes("text-gray-600")
@@ -178,6 +213,11 @@ class EditDialog(DialogMixin):
         self._category_select.set_options(category_options, value=item.category_id)
         self._set_group_options(item.group_id)
         self._difficulty_select.value = item.difficulty.value if item.difficulty is not None else None
+        self._interval_input.value = item.interval
+        self._month_mode_select.value = "nth" if item.nth_weekday is not None else "day"
+        if item.nth_weekday is not None:
+            self._nth_select.value = item.nth_weekday.nth
+            self._nth_weekday_select.value = item.nth_weekday.weekday
         self._divider_switch.value = is_divider(item)
         self._divider_color_input.value = item.divider_color or DIVIDER_DEFAULT_COLOR
         self._link_editor.load(item.links, self._service.link_templates)
@@ -223,9 +263,56 @@ class EditDialog(DialogMixin):
         for element in (self._estimate_row, self._today_estimate_row, self._work_balance_label, self._difficulty_select):
             element.set_visibility(not divider)
 
+    def _interval_value(self) -> int:
+        return int(self._interval_input.value or 1)
+
+    def _uses_anchor(self, schedule_type: ScheduleType, interval: int) -> bool:
+        """基準日を使うか。未定と、間隔1の毎日(常に対象)は使わない。"""
+        if schedule_type.value in _NO_ANCHOR_SCHEDULES:
+            return False
+        return not (schedule_type is ScheduleType.DAILY and interval < 2)
+
     def _update_anchor_visibility(self) -> None:
-        self._anchor_input.set_visibility(self._schedule_select.value not in _NO_ANCHOR_SCHEDULES)
-        self._end_date_input.set_visibility(ScheduleType(self._schedule_select.value) in REPEATING_SCHEDULES)
+        schedule = ScheduleType(self._schedule_select.value)
+        repeating = schedule in REPEATING_SCHEDULES
+        nth_mode = schedule is ScheduleType.MONTHLY and self._month_mode_select.value == "nth"
+        self._anchor_input.set_visibility(self._uses_anchor(schedule, self._interval_value()))
+        self._anchor_input.props(f'label="{"基準日(この日以降の対象月から)" if nth_mode else "基準日"}"')
+        self._end_date_input.set_visibility(repeating)
+        self._interval_input.set_visibility(repeating)
+        self._interval_input.props(f'label="間隔({_INTERVAL_UNITS.get(schedule, "")})"')
+        self._month_mode_select.set_visibility(schedule is ScheduleType.MONTHLY)
+        self._nth_row.set_visibility(nth_mode)
+        self._update_next_dates()
+
+    def _update_next_dates(self) -> None:
+        """入力中の繰り返し設定で、次の対象日(直近3件)を表示する。毎日・間隔1や当日・未定では出さない。"""
+        schedule = ScheduleType(self._schedule_select.value)
+        interval = self._interval_value()
+        if schedule not in REPEATING_SCHEDULES or (schedule is ScheduleType.DAILY and interval < 2):
+            self._next_dates_label.set_visibility(False)
+            return
+        try:
+            anchor = date.fromisoformat(self._anchor_input.value)
+            end_date = date.fromisoformat(self._end_date_input.value) if self._end_date_input.value else None
+        except ValueError:
+            self._next_dates_label.set_visibility(False)
+            return
+        nth_weekday = (
+            NthWeekday(int(self._nth_select.value), int(self._nth_weekday_select.value))
+            if schedule is ScheduleType.MONTHLY and self._month_mode_select.value == "nth"
+            else None
+        )
+        preview = TodoItem(
+            name="",
+            schedule_type=schedule,
+            anchor_date=anchor,
+            interval=interval,
+            nth_weekday=nth_weekday,
+            end_date=end_date,
+        )
+        self._next_dates_label.set_text(format_next_dates(next_due_dates(preview, date.today(), 3)))
+        self._next_dates_label.set_visibility(True)
 
     def _save(self) -> None:
         if self._item_id is None:
@@ -242,9 +329,19 @@ class EditDialog(DialogMixin):
         if links is None:
             return
         schedule_type = ScheduleType(self._schedule_select.value)
+        interval = self._interval_value() if schedule_type in REPEATING_SCHEDULES else 1
+        nth_weekday = (
+            NthWeekday(int(self._nth_select.value), int(self._nth_weekday_select.value))
+            if schedule_type is ScheduleType.MONTHLY and self._month_mode_select.value == "nth"
+            else None
+        )
+        error = validate_schedule_interval(schedule_type, interval, nth_weekday)
+        if error is not None:
+            ui.notify(error, type="warning")
+            return
         anchor_date = (
             date.fromisoformat(self._anchor_input.value)
-            if schedule_type.value not in _NO_ANCHOR_SCHEDULES
+            if self._uses_anchor(schedule_type, interval)
             else date.today()
         )
         end_date = (
@@ -284,6 +381,7 @@ class EditDialog(DialogMixin):
                     float(self._today_estimate_minutes_input.value or 0),
                 ),
             )
+            self._service.set_item_recurrence(self._item_id, interval, nth_weekday)
             self._service.set_item_end_date(self._item_id, end_date)
             self._service.set_item_category(self._item_id, self._category_select.value)
             self._service.set_items_group([self._item_id], group_id)

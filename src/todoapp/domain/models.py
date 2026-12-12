@@ -498,6 +498,55 @@ def validate_item_link_fields(
     return None
 
 
+MAX_SCHEDULE_INTERVAL = 99
+
+
+@dataclass(frozen=True)
+class NthWeekday:
+    """`月次`の「第N曜日」指定。`nth`は1〜4か-1(最終)、`weekday`は0(月)〜6(日)。"""
+
+    nth: int
+    weekday: int
+
+    def to_dict(self) -> dict[str, int]:
+        return {"nth": self.nth, "weekday": self.weekday}
+
+    @staticmethod
+    def from_dict(data: object) -> NthWeekday | None:
+        """保存値を読む。不正な値は未設定(`None`)。"""
+        if not isinstance(data, dict):
+            return None
+        nth, weekday = data.get("nth"), data.get("weekday")
+        if not isinstance(nth, int) or isinstance(nth, bool) or not isinstance(weekday, int) or isinstance(weekday, bool):
+            return None
+        candidate = NthWeekday(nth, weekday)
+        return candidate if _nth_weekday_is_valid(candidate) else None
+
+
+def _nth_weekday_is_valid(value: NthWeekday) -> bool:
+    return value.nth in (1, 2, 3, 4, -1) and 0 <= value.weekday <= 6
+
+
+def _parse_interval(value: object) -> int:
+    """保存値を間隔にする。無い・不正な値(範囲外・整数以外)は1。"""
+    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_SCHEDULE_INTERVAL:
+        return value
+    return 1
+
+
+def nth_weekday_of_month(year: int, month: int, nth: int, weekday: int) -> date:
+    """その月の第`nth`(`-1`は最終)の`weekday`の日付。"""
+    if nth == -1:
+        last = date(year, month, calendar.monthrange(year, month)[1])
+        return last - timedelta(days=(last.weekday() - weekday) % 7)
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (nth - 1))
+
+
+def _month_diff(anchor: date, today: date) -> int:
+    return (today.year - anchor.year) * 12 + today.month - anchor.month
+
+
 def _parse_divider_color(value: object) -> str | None:
     """保存値を区切りの色にする。無い・不正な値は通常のアイテム(`None`)として読む。"""
     if isinstance(value, str) and validate_divider_color(value) is None:
@@ -525,6 +574,8 @@ class TodoItem:
     end_date: date | None = None  # 繰り返しの最終日(この日まで実行対象。繰り返しのアイテムのみ有効)。判定はhas_ended()を使う
     difficulty: Difficulty | None = None  # 難易度(未設定は`None`)。見積りと実績の振り返りに使う
     divider_color: str | None = None  # 区切り行の背景色(`#RRGGBB`)。`None`は通常のアイテム。判定はis_divider()を使う
+    interval: int = 1  # 繰り返しの間隔(毎日=N日おき・週次=N週おき・月次=Nか月おき)。1のときは保存しない
+    nth_weekday: NthWeekday | None = None  # 月次の「第N曜日」指定。未設定は基準日と同じ日付
     links: list[ItemLink] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
@@ -549,6 +600,10 @@ class TodoItem:
             data["difficulty"] = self.difficulty.value
         if self.divider_color is not None:
             data["divider_color"] = self.divider_color
+        if self.interval != 1:
+            data["interval"] = self.interval
+        if self.nth_weekday is not None:
+            data["nth_weekday"] = self.nth_weekday.to_dict()
         return data
 
     @staticmethod
@@ -574,6 +629,8 @@ class TodoItem:
             end_date=date.fromisoformat(end_date) if end_date else None,
             difficulty=parse_difficulty(data.get("difficulty")),
             divider_color=_parse_divider_color(data.get("divider_color")),
+            interval=_parse_interval(data.get("interval")),
+            nth_weekday=NthWeekday.from_dict(data.get("nth_weekday")),
             links=[ItemLink.from_dict(link) for link in data.get("links", [])],
         )
 
@@ -741,11 +798,51 @@ def validate_end_date(schedule_type: ScheduleType, anchor_date: date, end_date: 
 def is_due_today(item: TodoItem, today: date) -> bool:
     if item.schedule_type is ScheduleType.UNDECIDED or has_ended(item, today):
         return False
+    if item.schedule_type is ScheduleType.ONE_TIME:
+        return today == item.anchor_date
+    if item.schedule_type is ScheduleType.DAILY and item.interval == 1:
+        return True  # 間隔1の毎日は基準日を使わない
+    # それ以外は基準日から数える。基準日より前の日は対象外とする
+    if today < item.anchor_date:
+        return False
+    days = (today - item.anchor_date).days
     if item.schedule_type is ScheduleType.DAILY:
-        return True
-    # 週次・月次は基準日から繰り返す。基準日より前の日は対象外とする
+        return days % item.interval == 0
     if item.schedule_type is ScheduleType.WEEKLY:
-        return today >= item.anchor_date and today.weekday() == item.anchor_date.weekday()
-    if item.schedule_type is ScheduleType.MONTHLY:
-        return today >= item.anchor_date and today.day == _clamped_day(item.anchor_date.day, today)
-    return today == item.anchor_date
+        return days % (7 * item.interval) == 0
+    if _month_diff(item.anchor_date, today) % item.interval != 0:
+        return False
+    if item.nth_weekday is not None:
+        return today == nth_weekday_of_month(today.year, today.month, item.nth_weekday.nth, item.nth_weekday.weekday)
+    return today.day == _clamped_day(item.anchor_date.day, today)
+
+
+NEXT_DUE_SEARCH_DAYS = 366 * 9  # 99か月おきでも次の対象日が見つかる範囲
+
+
+def next_due_dates(item: TodoItem, start: date, count: int) -> list[date]:
+    """`start`(当日を含む)以降の対象日を、近い順に最大`count`件返す(編集フォームの確認表示用)。"""
+    result: list[date] = []
+    for offset in range(NEXT_DUE_SEARCH_DAYS):
+        day = start + timedelta(days=offset)
+        if is_due_today(item, day):
+            result.append(day)
+            if len(result) == count:
+                break
+    return result
+
+
+def validate_schedule_interval(
+    schedule_type: ScheduleType, interval: int, nth_weekday: NthWeekday | None
+) -> str | None:
+    """繰り返しの間隔・第N曜日を検証する。問題があれば警告文、無ければ`None`。"""
+    if not 1 <= interval <= MAX_SCHEDULE_INTERVAL:
+        return f"間隔は1〜{MAX_SCHEDULE_INTERVAL}の整数にしてください"
+    if interval != 1 and schedule_type not in REPEATING_SCHEDULES:
+        return "間隔は繰り返し(毎日・週次・月次)のアイテムだけに設定できます"
+    if nth_weekday is not None:
+        if schedule_type is not ScheduleType.MONTHLY:
+            return "第N曜日は月次のアイテムだけに設定できます"
+        if not _nth_weekday_is_valid(nth_weekday):
+            return "第N曜日の指定が正しくありません"
+    return None
