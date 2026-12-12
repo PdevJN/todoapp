@@ -11,6 +11,7 @@ from todoapp.domain.models import (
     INTERRUPT_NAME,
     MANUAL_ITEM_ID_PREFIX,
     REPEATING_SCHEDULES,
+    NthWeekday,
     UNCATEGORIZED_NAME,
     AppData,
     Category,
@@ -897,6 +898,14 @@ class TodoService:
     def set_item_end_date(self, item_id: str, end_date: date | None) -> None:
         item = self._find_item(item_id)
         item.end_date = end_date
+        self._save()
+
+    @undoable("繰り返しの設定")
+    def set_item_recurrence(self, item_id: str, interval: int, nth_weekday: NthWeekday | None) -> None:
+        """繰り返しの間隔と第N曜日を設定する。スケジュールに合わない値は持たせない。"""
+        item = self._find_item(item_id)
+        item.interval = interval if item.schedule_type in REPEATING_SCHEDULES else 1
+        item.nth_weekday = nth_weekday if item.schedule_type is ScheduleType.MONTHLY else None
         self._save()
 
     @undoable("カテゴリの設定")

@@ -13,6 +13,8 @@ from todoapp.ui.app_state import AppState, Screen
 from todoapp.ui.formatting import (
     SCHEDULE_LABELS,
     carried_badge_text,
+    next_due_text,
+    schedule_label,
     end_date_text,
     format_duration,
     format_group_remaining,
@@ -114,7 +116,10 @@ class ListView:
                 <q-td :props="props" style="white-space: normal">
                     <div class="row items-center q-gutter-x-sm">
                         <span style="word-break: break-all" :style="props.row.done ? 'text-decoration: line-through; color: #9e9e9e' : props.row.skipped ? 'color: #9e9e9e' : ''">{{ props.row.name }}</span>
-                        <q-badge outline color="primary">{{ props.row.schedule }}</q-badge>
+                        <q-badge outline color="primary">
+                            {{ props.row.schedule }}
+                            <q-tooltip v-if="props.row.schedule_tip">{{ props.row.schedule_tip }}</q-tooltip>
+                        </q-badge>
                         <q-badge v-if="props.row.skipped" outline color="grey">スキップ</q-badge>
                         <q-badge v-if="props.row.carried" outline color="orange">{{ props.row.carried }}</q-badge>
                         <q-badge outline :color="props.row.category_color" class="ellipsis" style="max-width: 100%">
@@ -290,7 +295,8 @@ class ListView:
                     "done": is_done(item, today),
                     "skipped": is_skipped(item, today),
                     "carried": carried_badge_text(item) or "",
-                    "schedule": SCHEDULE_LABELS[item.schedule_type.value],
+                    "schedule": schedule_label(item),
+                    "schedule_tip": next_due_text(item, today) or "",
                     "anchor": "-" if is_undecided else item.anchor_date.strftime("%m/%d"),
                     "end": end_date_text(item),
                     "end_editable": item.schedule_type in REPEATING_SCHEDULES,

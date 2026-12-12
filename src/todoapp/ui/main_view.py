@@ -13,7 +13,7 @@ from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
 from todoapp.ui.app_state import AppState
-from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_weekday, format_work_balance
+from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_weekday, format_work_balance, next_due_text, schedule_label
 from todoapp.ui.item_links import build_link_entries, render_link_button
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
@@ -508,7 +508,10 @@ class MainView:
             carried_text = carried_badge_text(item)
             if carried_text is not None:
                 ui.badge(carried_text).props("outline color=orange")
-            ui.badge(SCHEDULE_LABELS[item.schedule_type.value]).props("outline")
+            with ui.badge(schedule_label(item)).props("outline"):
+                next_due = next_due_text(item, today)
+                if next_due is not None:
+                    ui.tooltip(next_due)
             if is_running:
                 assert running is not None
                 label = ui.label(format_duration(running.elapsed_seconds(datetime.now())))
