@@ -143,3 +143,21 @@ async def test_dropping_among_siblings_reorders_but_other_parents_are_ignored(
 
     _drop_row(app_user, column="count", fixed_rows=0, old_index=0, new_index=1)
     assert [g.id for g in app_env.todos().groups] == ["a", "c", "b", "d"]
+
+
+async def test_deleting_selected_parent_with_children_asks_for_confirmation_and_promotes(
+    app_user: User, app_env: AppEnv
+) -> None:
+    a = Group(name="A社案件", id="a")
+    b = Group(name="設計", id="b", parent_id="a")
+    c = Group(name="ログイン", id="c", parent_id="b")
+    app_env.seed(groups=[a, b, c])
+    await _open_list(app_user)
+    _select_row(app_user, "b")
+
+    await press(app_user, "Delete")
+    await shows(app_user, "子グループ1件は1つ上の階層へ移ります")
+    app_user.find(kind=ui.button, content="削除する").click()
+
+    await _wait_until(lambda: [g.id for g in app_env.todos().groups] == ["a", "c"], "グループが削除されません")
+    assert [g.parent_id for g in app_env.todos().groups] == [None, "a"]

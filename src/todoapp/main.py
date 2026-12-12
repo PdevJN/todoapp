@@ -279,16 +279,19 @@ def build_app_ui(
         if not ids:
             return
         linked_count = service.group_item_count(ids)
+        child_count = service.group_child_count(ids)
 
         def do_delete() -> None:
             service.delete_groups(ids)
             state.select_groups(set())
             refresh_all()
 
-        if len(ids) >= 2 or linked_count > 0:
+        if len(ids) >= 2 or linked_count > 0 or child_count > 0:
             message = f"選択した{len(ids)}件のグループを削除します。"
+            if child_count > 0:
+                message += f"子グループ{child_count}件は1つ上の階層へ移ります。"
             if linked_count > 0:
-                message += f"属するアイテムが{linked_count}件あり、削除するとグループなしに戻ります。"
+                message += f"アイテム{linked_count}件はグループなしに戻ります。"
             message += "削除しますか?"
             confirm_dialog.open(message, do_delete)
         else:
