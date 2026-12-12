@@ -4,7 +4,8 @@ from nicegui import ui
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
-from test.ui.harness import AppEnv, click_displayed, click_row, hides, make_item, press, set_value, shows
+from test.ui.harness import AppEnv, _wait_until, click_displayed, click_row, hides, make_item, press, set_value, shows
+from test.ui.test_group_hierarchy_ui import _group_table
 from todoapp.domain.models import Group
 
 
@@ -178,3 +179,100 @@ async def test_alt_enter_in_the_new_item_input_opens_the_group_pick(app_user: Us
     [item] = app_env.todos().items
     assert item.name == "画面X"
     assert item.group_id == app_env.todos().groups[0].id
+
+
+def _tree_groups() -> list[Group]:
+    a = Group(name="A社案件", id="a")
+    return [
+        a,
+        Group(name="テスト設計", id="b", parent_id="a"),
+        Group(name="ログイン画面", id="c", parent_id="b"),
+        Group(name="製造", id="e", parent_id="a"),
+        Group(name="B社案件", id="d"),
+    ]
+
+
+async def _open_pick(app_user: User, app_env: AppEnv, **item_kwargs: str | None) -> None:
+    app_env.seed(items=[make_item("画面A", **item_kwargs)], groups=_tree_groups())
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+
+
+async def test_pick_dialog_shows_the_tree(app_user: User, app_env: AppEnv) -> None:
+    await _open_pick(app_user, app_env)
+    for name in ("A社案件", "テスト設計", "ログイン画面", "製造", "B社案件"):
+        await shows(app_user, name)
+
+
+async def test_search_filters_by_path_and_enter_assigns_the_first_match(app_user: User, app_env: AppEnv) -> None:
+    await _open_pick(app_user, app_env)
+
+    search = app_user.find(marker="group-pick-search")
+    search.type("ログイン")
+    await hides(app_user, "B社案件")
+    await shows(app_user, "A社案件")
+    search.trigger("keydown.enter.exact")
+
+    await hides(app_user, "グループを選択")
+    assert app_env.todos().items[0].group_id == "c"
+
+
+async def test_arrow_keys_move_the_cursor_and_enter_assigns(app_user: User, app_env: AppEnv) -> None:
+    await _open_pick(app_user, app_env)
+
+    search = app_user.find(marker="group-pick-search")
+    search.type("設計")  # テスト設計と、パスに含むログイン画面が一致(先頭はA社案件・祖先)
+    await hides(app_user, "B社案件")
+    search.trigger("keydown.down")
+    search.trigger("keydown.enter.exact")
+
+    await hides(app_user, "グループを選択")
+    assert app_env.todos().items[0].group_id == "c"  # 最初の一致(テスト設計)から1つ下
+
+
+async def test_enter_with_no_match_assigns_nothing(app_user: User, app_env: AppEnv) -> None:
+    await _open_pick(app_user, app_env)
+    search = app_user.find(marker="group-pick-search")
+    search.type("存在しない")
+    await shows(app_user, "該当するグループがありません")
+    search.trigger("keydown.enter.exact")
+    assert app_env.todos().items[0].group_id is None
+    await shows(app_user, "グループを選択")
+
+
+async def test_recent_groups_are_listed_first_and_enter_picks_the_most_recent(app_user: User, app_env: AppEnv) -> None:
+    await _open_pick(app_user, app_env, group_id="c")
+    click_displayed(app_user, "製造")
+    await hides(app_user, "グループを選択")
+
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+    await shows(app_user, "最近使った")
+    await shows(app_user, "A社案件 / 製造")
+    app_user.find(marker="group-pick-search").trigger("keydown.enter.exact")
+
+    await hides(app_user, "グループを選択")
+    assert app_env.todos().items[0].group_id == "e"
+
+
+async def test_recent_group_that_was_deleted_is_not_listed(app_user: User, app_env: AppEnv) -> None:
+    await _open_pick(app_user, app_env)
+    click_displayed(app_user, "製造")
+    await hides(app_user, "グループを選択")
+
+    await press(app_user, "G", shift=True)
+    await shows(app_user, "グループ一覧")
+    UserInteraction(app_user, {_group_table(app_user)}, None).trigger("rowClick", [{}, {"id": "e"}])
+    await press(app_user, "Delete")
+    await shows(app_user, "グループなしに戻ります")
+    app_user.find(kind=ui.button, content="削除する").click()
+    await _wait_until(lambda: all(g.id != "e" for g in app_env.todos().groups), "グループが削除されません")
+    await press(app_user, "Escape")
+    await hides(app_user, "グループ一覧")
+
+    click_row(app_user, "画面A")
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+    await hides(app_user, "A社案件 / 製造")
