@@ -8,12 +8,12 @@ from nicegui.elements.dark_mode import DarkMode
 from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
 from todoapp.ui.app_state import AppState
-from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_summary, format_weekday, format_work_balance
+from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_weekday, format_work_balance
 from todoapp.ui.item_links import build_link_entries, render_link_button
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
@@ -466,8 +466,9 @@ class MainView:
             summary = self._group_summaries.get(item.group_id) if item.group_id else None
             if summary is not None:
                 group = summary.group
+                path = [self._group_summaries[g.id] for g in group_path(self._service.groups, group.id) if g.id in self._group_summaries]
                 with ui.badge(group.name).props(f"color={group.color}").classes("ellipsis").style("max-width: 12rem"):
-                    ui.tooltip(f"{group.name}\n{format_group_summary(summary)}").style("white-space: pre-line")
+                    ui.tooltip(format_group_tooltip(path)).style("white-space: pre-line")
             skipped = is_skipped(item, view_date)
             name_classes = "font-medium"
             if is_done(item, view_date):

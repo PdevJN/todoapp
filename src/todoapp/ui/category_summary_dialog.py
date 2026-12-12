@@ -76,11 +76,11 @@ def gap_pie_data(rows: list[ItemGapRow]) -> list[dict[str, Any]]:
 
 
 def group_pie_data(summaries: list[GroupSummary]) -> list[dict[str, Any]]:
-    """グループごとの累積合計(秒)を円グラフの系列データにする。0秒のグループは除外し、色はグループの色。"""
+    """最上位のグループごとの累積合計(秒。子孫を含む)を円グラフの系列データにする。0秒のグループは除外し、色はグループの色。"""
     return [
         {"name": s.group.name, "value": s.cumulative_seconds, "itemStyle": {"color": s.group.color}}
         for s in summaries
-        if s.cumulative_seconds > 0
+        if s.depth == 1 and s.cumulative_seconds > 0
     ]
 
 
@@ -97,6 +97,7 @@ class CategorySummaryDialog(DialogMixin):
         self._built = False
         # グラフの表示状態はタブごとに独立して持つ
         self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_WORK: False}
+        self._collapsed_groups: set[str] = set()  # 折りたたんだグループ(開くたびに空から)
         self.work_panel = WorkSummaryPanel(service, get_standard_work_hours, get_overtime_target_hours, holidays)
 
     def build(self) -> None:
@@ -151,6 +152,7 @@ class CategorySummaryDialog(DialogMixin):
 
     def open(self) -> None:
         self._pie_visible = {_TAB_CATEGORY: False, _TAB_ITEM: False, _TAB_GROUP: False, _TAB_WORK: False}
+        self._collapsed_groups = set()  # 折りたたんだグループ(開くたびに空から)
         self.tabs.set_value(_TAB_CATEGORY)
         self.work_panel.reset()
         self.refresh()
@@ -213,14 +215,50 @@ class CategorySummaryDialog(DialogMixin):
                 for label in ("件数", "見積り合計", "累積合計"):
                     ui.label(label).classes(_ITEM_NUMBER_CLASSES)
                 ui.label("残り").classes("w-36 text-right font-mono px-1")
+            parent_of = {s.group.id: s.parent_id for s in summaries}
+            has_children = {s.parent_id for s in summaries if s.parent_id is not None}
             for summary in summaries:
-                self._render_group_row(summary)
+                if self._is_hidden_group(summary.group.id, parent_of):
+                    continue
+                self._render_group_row(summary, summary.group.id in has_children)
+                if (
+                    summary.group.id in has_children
+                    and summary.direct.item_count > 0
+                    and summary.group.id not in self._collapsed_groups
+                ):
+                    self._render_group_row(summary.as_direct(), False, direct=True)
 
-    def _render_group_row(self, summary: GroupSummary) -> None:
+    def _is_hidden_group(self, group_id: str, parent_of: dict[str, str | None]) -> bool:
+        parent = parent_of.get(group_id)
+        seen: set[str] = set()
+        while parent is not None and parent not in seen:
+            if parent in self._collapsed_groups:
+                return True
+            seen.add(parent)
+            parent = parent_of.get(parent)
+        return False
+
+    def _toggle_group(self, group_id: str) -> None:
+        self._collapsed_groups ^= {group_id}
+        self._refresh_groups(self._service.group_summaries())
+
+    def _render_group_row(self, summary: GroupSummary, has_children: bool, direct: bool = False) -> None:
         remaining_text, _ = format_group_remaining(summary)
+        depth = summary.depth + (1 if direct else 0)
         with ui.row().classes(_ITEM_ROW_CLASSES):
-            with ui.label(summary.group.name).classes("col font-medium ellipsis"):
-                ui.tooltip(summary.group.name)
+            with ui.row().classes("col items-center no-wrap gap-0").style(f"padding-left: {(depth - 1) * 1.25}rem"):
+                if has_children:
+                    collapsed = summary.group.id in self._collapsed_groups
+                    ui.button(
+                        icon="chevron_right" if collapsed else "expand_more",
+                        on_click=lambda gid=summary.group.id: self._toggle_group(gid),
+                    ).props("flat dense round size=xs").mark(f"group-summary-toggle-{summary.group.id}")
+                else:
+                    ui.element("span").style("display: inline-block; width: 1.75rem")
+                name = "(このグループに直接入れたもの)" if direct else summary.group.name
+                classes = "ellipsis text-gray-500 italic" if direct else "font-medium ellipsis"
+                with ui.label(name).classes(classes):
+                    ui.tooltip(name)
             ui.label(str(summary.item_count)).classes(_ITEM_NUMBER_CLASSES)
             ui.label(_format_optional(summary.estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
             ui.label(format_duration(summary.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)

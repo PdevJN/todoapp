@@ -4,7 +4,13 @@ from collections.abc import Callable
 
 from nicegui import ui
 
-from todoapp.domain.models import CATEGORY_COLORS, GROUP_NAME_MAX_LENGTH, validate_group_name
+from todoapp.domain.models import (
+    CATEGORY_COLORS,
+    GROUP_NAME_MAX_LENGTH,
+    selectable_group_parents,
+    validate_group_name,
+    validate_group_parent,
+)
 from todoapp.domain.service import TodoService
 from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
@@ -30,6 +36,9 @@ class GroupEditDialog(DialogMixin):
                     .classes("flex-grow")
                     .mark("group-name-input")
                 )
+            self._parent_select = (
+                ui.select({None: "なし(最上位)"}, label="親グループ", value=None).classes("w-full").mark("group-parent-select")
+            )
             ui.label("カラー").classes("text-sm text-gray-500 -mb-1")
             with ui.row().classes("gap-1"):
                 for color in CATEGORY_COLORS:
@@ -48,6 +57,11 @@ class GroupEditDialog(DialogMixin):
             return
         self._group_id = group_id
         self._name_input.value = group.name
+        options: dict[str | None, str] = {None: "なし(最上位)"}
+        options.update(
+            {g.id: "　" * (depth - 1) + g.name for g, depth in selectable_group_parents(self._service.groups, group_id)}
+        )
+        self._parent_select.set_options(options, value=group.parent_id if group.parent_id in options else None)
         self._select_color(group.color)
         self.dialog.open()
 
@@ -64,13 +78,19 @@ class GroupEditDialog(DialogMixin):
         if self._group_id is None:
             return
         name = self._name_input.value.strip()
+        parent_id = self._parent_select.value
         error = validate_group_name(name)
-        if error is None and self._service.is_group_name_taken(name, exclude_id=self._group_id):
+        if error is None:
+            error = validate_group_parent(self._service.groups, self._group_id, parent_id)
+        current = next((g for g in self._service.groups if g.id == self._group_id), None)
+        # 名前も親も変えない保存では、既にある同名の兄弟(親の削除の繰り上げで生まれる)を理由に止めない
+        unchanged = current is not None and current.name == name and current.parent_id == parent_id
+        if error is None and not unchanged and self._service.is_group_name_taken(name, parent_id, exclude_id=self._group_id):
             error = "同じ名前のグループが既にあります"
         if error is not None:
             ui.notify(error, type="warning")
             return
-        self._service.edit_group(self._group_id, name=name, color=self._selected_color)
+        self._service.edit_group(self._group_id, name=name, color=self._selected_color, parent_id=parent_id)
         self.dialog.close()
         self._refresh_all()
 
@@ -78,14 +98,16 @@ class GroupEditDialog(DialogMixin):
         if self._group_id is None:
             return
         linked_count = self._service.group_item_count([self._group_id])
-        if linked_count == 0:
+        child_count = self._service.group_child_count([self._group_id])
+        if linked_count == 0 and child_count == 0:
             self._delete()
             return
-        message = (
-            f"このグループに属するアイテムが{linked_count}件あります。"
-            "削除すると、それらのアイテムはグループなしに戻ります。削除しますか?"
-        )
-        self._confirm_dialog.open(message, self._delete)
+        notes = []
+        if child_count:
+            notes.append(f"子グループ{child_count}件は1つ上の階層へ移ります")
+        if linked_count:
+            notes.append(f"アイテム{linked_count}件はグループなしに戻ります")
+        self._confirm_dialog.open(f"このグループを削除します。{'。'.join(notes)}。削除しますか?", self._delete)
 
     def _delete(self) -> None:
         if self._group_id is None:

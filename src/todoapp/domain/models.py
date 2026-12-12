@@ -25,6 +25,8 @@ class ScheduleType(str, Enum):
 ITEM_NAME_MAX_LENGTH = 50
 CATEGORY_NAME_MAX_LENGTH = 30
 GROUP_NAME_MAX_LENGTH = 30
+GROUP_MAX_DEPTH = 3  # グループの階層の上限(最上位が1段目)
+GROUP_PATH_SEPARATOR = " / "
 CATEGORY_KIND_MAX_LENGTH = 20
 CATEGORY_PRJ_CODE_MAX_LENGTH = 20
 UNCATEGORIZED_NAME = "未定"
@@ -90,9 +92,10 @@ class Group:
     name: str
     color: str = CATEGORY_COLORS[0]
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    parent_id: str | None = None  # 親グループ。Noneは最上位(任意項目。無ければ最上位として読む)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "color": self.color}
+        return {"id": self.id, "name": self.name, "color": self.color, "parent_id": self.parent_id}
 
     @staticmethod
     def from_dict(data: dict[str, Any]) -> Group:
@@ -100,6 +103,7 @@ class Group:
             id=data.get("id") or uuid.uuid4().hex,
             name=data["name"],
             color=data.get("color") or CATEGORY_COLORS[0],
+            parent_id=data.get("parent_id"),
         )
 
 
@@ -187,6 +191,104 @@ def validate_group_name(name: str) -> str | None:
     if len(name) > GROUP_NAME_MAX_LENGTH:
         return f"グループ名は{GROUP_NAME_MAX_LENGTH}文字以内で入力してください"
     return None
+
+
+def group_parent_id(groups_by_id: dict[str, Group], group: Group) -> str | None:
+    """存在する親だけを返す。自分自身・存在しない親は最上位(None)として扱う。"""
+    parent_id = group.parent_id
+    return parent_id if parent_id is not None and parent_id != group.id and parent_id in groups_by_id else None
+
+
+def group_path(groups: list[Group], group_id: str) -> list[Group]:
+    """最上位から自分までのグループ。循環があっても止まる。グループが無ければ空。"""
+    by_id = {g.id: g for g in groups}
+    path: list[Group] = []
+    seen: set[str] = set()
+    current = by_id.get(group_id)
+    while current is not None and current.id not in seen:
+        seen.add(current.id)
+        path.append(current)
+        parent_id = group_parent_id(by_id, current)
+        current = by_id.get(parent_id) if parent_id is not None else None
+    path.reverse()
+    return path
+
+
+def group_path_text(groups: list[Group], group_id: str) -> str:
+    return GROUP_PATH_SEPARATOR.join(g.name for g in group_path(groups, group_id))
+
+
+def group_depth(groups: list[Group], group_id: str) -> int:
+    return len(group_path(groups, group_id))
+
+
+def _group_children(groups: list[Group]) -> dict[str | None, list[Group]]:
+    by_id = {g.id: g for g in groups}
+    children: dict[str | None, list[Group]] = {}
+    for group in groups:
+        children.setdefault(group_parent_id(by_id, group), []).append(group)
+    return children
+
+
+def group_descendant_ids(groups: list[Group], group_id: str) -> set[str]:
+    children = _group_children(groups)
+    found: set[str] = set()
+    stack = [group_id]
+    while stack:
+        for child in children.get(stack.pop(), []):
+            if child.id not in found and child.id != group_id:
+                found.add(child.id)
+                stack.append(child.id)
+    return found
+
+
+def group_height(groups: list[Group], group_id: str) -> int:
+    """そのグループを根とする部分木の段数(葉は1)。"""
+    children = _group_children(groups)
+
+    def height(gid: str, seen: frozenset[str]) -> int:
+        seen = seen | {gid}
+        return 1 + max((height(c.id, seen) for c in children.get(gid, []) if c.id not in seen), default=0)
+
+    return height(group_id, frozenset())
+
+
+def ordered_groups(groups: list[Group]) -> list[tuple[Group, int]]:
+    """深さ優先(親→子(兄弟順)→孫)の並びと深さ(最上位が1)。循環などで到達できないグループは最上位として末尾に足す。"""
+    children = _group_children(groups)
+    result: list[tuple[Group, int]] = []
+    seen: set[str] = set()
+
+    def walk(parent_id: str | None, depth: int) -> None:
+        for group in children.get(parent_id, []):
+            if group.id in seen:
+                continue
+            seen.add(group.id)
+            result.append((group, depth))
+            walk(group.id, depth + 1)
+
+    walk(None, 1)
+    result.extend((g, 1) for g in groups if g.id not in seen)
+    return result
+
+
+def validate_group_parent(groups: list[Group], group_id: str | None, parent_id: str | None) -> str | None:
+    """親グループの指定を検証する。`group_id`が`None`は新規。問題があれば表示用メッセージ、無ければNone。"""
+    if parent_id is None:
+        return None
+    if not any(g.id == parent_id for g in groups):
+        return "親グループが見つかりません"
+    if group_id is not None and (parent_id == group_id or parent_id in group_descendant_ids(groups, group_id)):
+        return "自分自身や自分の子孫は親にできません"
+    height = group_height(groups, group_id) if group_id is not None else 1
+    if group_depth(groups, parent_id) + height > GROUP_MAX_DEPTH:
+        return f"グループは{GROUP_MAX_DEPTH}階層までです"
+    return None
+
+
+def selectable_group_parents(groups: list[Group], group_id: str | None) -> list[tuple[Group, int]]:
+    """親に選べるグループ(深さ優先の並びと深さ)。自分・子孫・上限を超えるグループを除く。"""
+    return [(g, depth) for g, depth in ordered_groups(groups) if validate_group_parent(groups, group_id, g.id) is None]
 
 
 def validate_category_fields(name: str | None = None, kind: str | None = None, prj_code: str | None = None) -> str | None:

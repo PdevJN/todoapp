@@ -1,6 +1,6 @@
 from nicegui.testing import User
 
-from test.ui.harness import AppEnv, make_item, press, select_tab, shows
+from test.ui.harness import AppEnv, hides, make_item, press, select_tab, shows
 from todoapp.domain.models import Category, Group, ScheduleType
 from todoapp.domain.service import GroupSummary, ItemGapRow
 from todoapp.ui.category_summary_dialog import UNCATEGORIZED_COLOR, gap_pie_data, group_pie_data, pie_chart_data
@@ -94,3 +94,61 @@ async def test_summary_dialog_group_tab_lists_groups(app_user: User, app_env: Ap
 
     await shows(app_user, "テスト設計")
     await shows(app_user, "02:00:00")
+
+
+def test_group_pie_data_uses_top_level_groups_with_rolled_up_totals() -> None:
+    a = Group(name="A社案件", color="red", id="a")
+    b = Group(name="設計", color="blue", id="b", parent_id="a")
+    summaries = [
+        GroupSummary(a, 3, 3600, 5400.0, 0, parent_id=None, depth=1),
+        GroupSummary(b, 2, 3600, 3600.0, 0, parent_id="a", depth=2),
+        GroupSummary(Group(name="空", id="z"), 0, None, 0.0, 0, parent_id=None, depth=1),
+    ]
+    assert group_pie_data(summaries) == [{"name": "A社案件", "value": 5400.0, "itemStyle": {"color": "red"}}]
+
+
+async def _open_group_tab(app_user: User) -> None:
+    await app_user.open("/")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+    select_tab(app_user, "グループ別")
+
+
+async def test_group_tab_shows_tree_rows_and_a_direct_row_for_parents(app_user: User, app_env: AppEnv) -> None:
+    a = Group(name="A社案件", id="a")
+    b = Group(name="設計", id="b", parent_id="a")
+    app_env.seed(
+        items=[make_item("直接", group_id="a", estimate_hours=1.0), make_item("子", group_id="b", estimate_hours=2.0)],
+        groups=[a, b],
+    )
+    await _open_group_tab(app_user)
+
+    await shows(app_user, "A社案件")
+    await shows(app_user, "設計")
+    await shows(app_user, "(このグループに直接入れたもの)")
+
+
+async def test_group_tab_has_no_direct_row_when_nothing_is_directly_in_the_parent(
+    app_user: User, app_env: AppEnv
+) -> None:
+    a = Group(name="A社案件", id="a")
+    b = Group(name="設計", id="b", parent_id="a")
+    app_env.seed(items=[make_item("子", group_id="b")], groups=[a, b])
+    await _open_group_tab(app_user)
+
+    await shows(app_user, "設計")
+    await hides(app_user, "(このグループに直接入れたもの)")
+
+
+async def test_group_tab_toggle_collapses_the_children(app_user: User, app_env: AppEnv) -> None:
+    a = Group(name="A社案件", id="a")
+    b = Group(name="設計", id="b", parent_id="a")
+    app_env.seed(items=[make_item("直接", group_id="a")], groups=[a, b])  # 設計は空(メインパネルのバッジに出ない)
+    await _open_group_tab(app_user)
+    await shows(app_user, "設計")
+
+    app_user.find(marker="group-summary-toggle-a").click()
+    await hides(app_user, "設計")
+
+    app_user.find(marker="group-summary-toggle-a").click()
+    await shows(app_user, "設計")

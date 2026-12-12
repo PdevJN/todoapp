@@ -148,3 +148,13 @@ def format_group_summary(summary: GroupSummary) -> str:
     estimate = format_duration(summary.estimate_seconds) if summary.estimate_seconds is not None else "-"
     remaining, _ = format_group_remaining(summary)
     return f"見積り {estimate} / 累積 {format_duration(summary.cumulative_seconds)} / 残り {remaining}"
+
+
+def format_group_tooltip(path_summaries: list[GroupSummary]) -> str:
+    """バッジのツールチップ。1段ならグループ名と合計、2段以上ならパスと各段の合計。"""
+    if len(path_summaries) == 1:
+        only = path_summaries[0]
+        return f"{only.group.name}\n{format_group_summary(only)}"
+    lines = [" / ".join(s.group.name for s in path_summaries)]
+    lines.extend(f"{s.group.name}: {format_group_summary(s)}" for s in path_summaries)
+    return "\n".join(lines)

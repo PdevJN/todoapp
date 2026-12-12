@@ -230,3 +230,25 @@ def test_format_group_summary_joins_the_three_values() -> None:
         "見積り 05:00:00 / 累積 04:30:00 / 残り 00:30:00(超過 1件)"
     )
     assert format_group_summary(_group_summary(None, 600)) == "見積り - / 累積 00:10:00 / 残り -"
+
+
+def test_format_group_tooltip_for_a_single_level_keeps_the_old_format() -> None:
+    from todoapp.domain.models import Group
+    from todoapp.domain.service import GroupSummary
+    from todoapp.ui.formatting import format_group_summary, format_group_tooltip
+
+    summary = GroupSummary(Group(name="テスト設計"), 1, 7200, 1800.0, 0)
+    assert format_group_tooltip([summary]) == f"テスト設計\n{format_group_summary(summary)}"
+
+
+def test_format_group_tooltip_lists_the_path_and_each_level() -> None:
+    from todoapp.domain.models import Group
+    from todoapp.domain.service import GroupSummary
+    from todoapp.ui.formatting import format_group_summary, format_group_tooltip
+
+    a = GroupSummary(Group(name="A社案件"), 3, 10800, 3600.0, 0)
+    b = GroupSummary(Group(name="テスト設計"), 2, 7200, 1800.0, 0)
+    lines = format_group_tooltip([a, b]).splitlines()
+    assert lines[0] == "A社案件 / テスト設計"
+    assert lines[1] == f"A社案件: {format_group_summary(a)}"
+    assert lines[2] == f"テスト設計: {format_group_summary(b)}"

@@ -295,3 +295,12 @@ def test_file_without_groups_loads_as_empty_groups(tmp_path: Path) -> None:
     path.write_text('{"version": 3, "items": [], "records": []}', encoding="utf-8")
 
     assert JsonTodoRepository(path).load().groups == []
+
+
+def test_group_parent_id_round_trips(tmp_path: Path) -> None:
+    repository = JsonTodoRepository(tmp_path / "todos.json")
+    parent = Group(name="A社案件")
+    child = Group(name="テスト設計", parent_id=parent.id)
+    repository.save(AppData(items=[], records=[], groups=[parent, child]))
+    loaded = repository.load()
+    assert [(g.name, g.parent_id) for g in loaded.groups] == [("A社案件", None), ("テスト設計", parent.id)]

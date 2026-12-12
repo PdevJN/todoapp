@@ -5,7 +5,7 @@ from collections.abc import Callable
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import GROUP_NAME_MAX_LENGTH
+from todoapp.domain.models import GROUP_NAME_MAX_LENGTH, group_parent_id
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState
 from todoapp.ui.dialog_base import DialogMixin
@@ -31,6 +31,7 @@ class GroupListDialog(DialogMixin):
         self._state = state
         self._refresh_all = refresh_all
         self._rendered_ids: list[str] = []
+        self._collapsed: set[str] = set()  # 折りたたんだグループ(保存しない)
 
     def build(self) -> None:
         ui.add_css(FIT_TABLE_CSS)
@@ -45,14 +46,21 @@ class GroupListDialog(DialogMixin):
             )
             self.table.on("rowClick", self._on_row_click, args=[["ctrlKey", "metaKey", "shiftKey"], ["id"]])
             SortableTable(self.table, self._on_reorder)
+            self.table.on("toggle", self._on_toggle)
             self.table.add_slot(
                 "body-cell-name",
                 r"""
                 <q-td :props="props">
-                    <q-badge :color="props.row.color" class="ellipsis" style="max-width: 100%">
-                        {{ props.row.name }}
-                        <q-tooltip max-width="20rem" style="word-break: break-all">{{ props.row.name }}</q-tooltip>
-                    </q-badge>
+                    <div class="row items-center no-wrap" :style="{ paddingLeft: (props.row.depth - 1) * 1.25 + 'rem' }">
+                        <q-btn v-if="props.row.has_children" flat dense round size="xs"
+                               :icon="props.row.collapsed ? 'chevron_right' : 'expand_more'"
+                               @click.stop="() => $parent.$emit('toggle', props.row.id)" />
+                        <span v-else style="display: inline-block; width: 1.75rem"></span>
+                        <q-badge :color="props.row.color" class="ellipsis" style="max-width: 100%">
+                            {{ props.row.name }}
+                            <q-tooltip max-width="20rem" style="word-break: break-all">{{ props.row.name }}</q-tooltip>
+                        </q-badge>
+                    </div>
                 </q-td>
                 """,
             )
@@ -76,14 +84,34 @@ class GroupListDialog(DialogMixin):
         self.dialog.open()
 
     def refresh(self) -> None:
+        summaries = self._service.group_summaries()
+        parent_of = {s.group.id: s.parent_id for s in summaries}
+        self._collapsed &= set(parent_of)  # 存在しなくなったグループの開閉状態は捨てる
+        parents_with_children = {s.parent_id for s in summaries if s.parent_id is not None}
+
+        def hidden(group_id: str) -> bool:
+            parent = parent_of.get(group_id)
+            seen: set[str] = set()
+            while parent is not None and parent not in seen:
+                if parent in self._collapsed:
+                    return True
+                seen.add(parent)
+                parent = parent_of.get(parent)
+            return False
+
         rows = []
-        for summary in self._service.group_summaries():
+        for summary in summaries:
+            if hidden(summary.group.id):
+                continue
             remaining, over = format_group_remaining(summary)
             rows.append(
                 {
                     "id": summary.group.id,
                     "name": summary.group.name,
                     "color": summary.group.color,
+                    "depth": summary.depth,
+                    "has_children": summary.group.id in parents_with_children,
+                    "collapsed": summary.group.id in self._collapsed,
                     "count": summary.item_count,
                     "estimate": format_duration(summary.estimate_seconds) if summary.estimate_seconds is not None else "-",
                     "cumulative": format_duration(summary.cumulative_seconds),
@@ -93,17 +121,34 @@ class GroupListDialog(DialogMixin):
             )
         self._rendered_ids = [str(row["id"]) for row in rows]
         self.table.update_rows(rows, clear_selection=False)
-        # 削除・Undoで無くなったグループを選択から外し、表のチェックを選択状態に揃える
+        # 削除・Undo・折りたたみで見えなくなったグループを選択から外し、表のチェックを選択状態に揃える
         valid = set(self._rendered_ids)
         self._state.select_groups(self._state.selected_group_ids & valid)
         if self._state.selected_group_id not in valid:
             self._state.select_group(None)
         self.table.selected = [{"id": i} for i in self._rendered_ids if i in self._state.selected_group_ids]
 
+    def _on_toggle(self, e: GenericEventArguments) -> None:
+        group_id = e.args if isinstance(e.args, str) else e.args[0]
+        self._collapsed ^= {group_id}
+        self.refresh()
+
     def _on_reorder(self, old_index: int, new_index: int) -> None:
         ids = self._rendered_ids
         if 0 <= old_index < len(ids) and 0 <= new_index < len(ids) and old_index != new_index:
-            self._service.move_group_to(ids[old_index], ids[new_index])
+            by_id = {g.id: g for g in self._service.groups}
+            moved = by_id.get(ids[old_index])
+            target = by_id.get(ids[new_index])
+            if moved is not None:
+                wanted = group_parent_id(by_id, moved)
+                # 移動先の行が兄弟の子孫なら、その兄弟の位置へ入れる。別の親の行なら無視する
+                seen: set[str] = set()
+                while target is not None and target.id not in seen and group_parent_id(by_id, target) != wanted:
+                    seen.add(target.id)
+                    parent = group_parent_id(by_id, target)
+                    target = by_id.get(parent) if parent is not None else None
+                if target is not None and group_parent_id(by_id, target) == wanted and target.id != moved.id:
+                    self._service.move_group_to(moved.id, target.id)
         self._refresh_all()
 
     def _add_group(self) -> None:

@@ -112,3 +112,29 @@ async def test_group_filter_resets_when_the_filtered_group_is_deleted(app_user: 
     [group_filter] = app_user.find(marker="list-group-filter").elements
     await _wait_until(lambda: group_filter.value == "__all__", "絞り込みが解除されません")
     await _wait_until(lambda: {r["name"] for r in table.rows} == {"A", "B"}, "一覧が全件に戻りません")
+
+
+async def test_edit_list_filter_on_a_parent_includes_descendants(app_user: User, app_env: AppEnv) -> None:
+    a = Group(name="A社案件", id="a")
+    b = Group(name="設計", id="b", parent_id="a")
+    other = Group(name="B社案件", id="d")
+    app_env.seed(
+        items=[make_item("直接", group_id="a"), make_item("子", group_id="b"), make_item("別", group_id="d")],
+        groups=[a, b, other],
+    )
+    table = await _open_list(app_user)
+
+    set_value(app_user, "list-group-filter", "a")
+
+    await _wait_until(lambda: {r["name"] for r in table.rows} == {"直接", "子"}, "子孫まで絞り込まれません")
+
+
+async def test_main_badge_tooltip_shows_the_path_and_each_level(app_user: User, app_env: AppEnv) -> None:
+    a = Group(name="A社案件", id="a")
+    b = Group(name="設計", id="b", parent_id="a")
+    app_env.seed(items=[make_item("動き", group_id="b", estimate_hours=1.0)], groups=[a, b])
+    await app_user.open("/")
+    await shows(app_user, "動き")
+
+    text = "".join(t.text for t in app_user.find(kind=ui.tooltip).elements)
+    assert "A社案件 / 設計" in text and "A社案件: " in text and "設計: " in text
