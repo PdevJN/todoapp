@@ -837,7 +837,8 @@ class TodoService:
             self._find_group(parent_id)
         group.name = name
         group.color = color
-        if group.parent_id != parent_id:
+        by_id = {g.id: g for g in self._data.groups}
+        if group_parent_id(by_id, group) != parent_id:  # 存在しない親は最上位と同じ扱い(並び順を動かさない)
             group.parent_id = parent_id
             self._data.groups.remove(group)
             self._data.groups.append(group)  # 新しい兄弟の末尾(リストの末尾は、どの親の兄弟の末尾でもある)
@@ -890,10 +891,12 @@ class TodoService:
         if group_id is not None:
             self._find_group(group_id)
         ids = set(item_ids)
+        changed = False
         for item in self._data.items:
             if item.id in ids:
+                changed = changed or item.group_id != group_id
                 item.group_id = group_id
-        if group_id is not None:
+        if group_id is not None and changed:
             # 最近使ったグループ(メモリのみ。Undoの対象にしない)
             self._recent_group_ids = [group_id] + [g for g in self._recent_group_ids if g != group_id]
             del self._recent_group_ids[10:]

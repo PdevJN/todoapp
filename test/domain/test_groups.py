@@ -363,3 +363,28 @@ def test_recent_groups_are_limited_to_five_by_default() -> None:
     for index in range(7):
         service.set_items_group([item.id], service.add_group(f"G{index}").id)
     assert [g.name for g in service.recent_groups()] == ["G6", "G5", "G4", "G3", "G2"]
+
+
+def test_edit_group_with_dangling_parent_keeps_its_position_when_parent_is_unchanged() -> None:
+    service = _service()
+    a = service.add_group("A")
+    x = service.add_group("X")
+    y = service.add_group("Y")
+    x.parent_id = "zz"  # 存在しない親(最上位として扱う)
+
+    service.edit_group(x.id, name="X2", color=x.color, parent_id=None)
+
+    assert [g.id for g in service.groups] == [a.id, x.id, y.id]
+
+
+def test_reassigning_the_same_group_does_not_refresh_recent_groups() -> None:
+    service = _service()
+    a, b = service.add_group("A"), service.add_group("B")
+    item = _item(service, "x")
+    other = _item(service, "y")
+    service.set_items_group([item.id], a.id)
+    service.set_items_group([other.id], b.id)
+
+    service.set_items_group([item.id], a.id)  # 変化なし(編集フォームの保存など)
+
+    assert [g.name for g in service.recent_groups()] == ["B", "A"]

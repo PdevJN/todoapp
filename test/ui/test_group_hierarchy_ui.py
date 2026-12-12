@@ -161,3 +161,15 @@ async def test_deleting_selected_parent_with_children_asks_for_confirmation_and_
 
     await _wait_until(lambda: [g.id for g in app_env.todos().groups] == ["a", "c"], "グループが削除されません")
     assert [g.parent_id for g in app_env.todos().groups] == [None, "a"]
+
+
+async def test_saving_without_renaming_is_allowed_even_when_a_same_named_sibling_exists(
+    app_user: User, app_env: AppEnv
+) -> None:
+    first, second = Group(name="設計"), Group(name="設計")  # 親の削除の繰り上げで生まれた同名の兄弟
+    app_env.seed(groups=[first, second])
+    await _open_edit(app_user, second.id)
+
+    click_displayed(app_user, "保存")  # 名前も親も変えない
+
+    await hides(app_user, "グループの編集")

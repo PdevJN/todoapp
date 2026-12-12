@@ -82,7 +82,10 @@ class GroupEditDialog(DialogMixin):
         error = validate_group_name(name)
         if error is None:
             error = validate_group_parent(self._service.groups, self._group_id, parent_id)
-        if error is None and self._service.is_group_name_taken(name, parent_id, exclude_id=self._group_id):
+        current = next((g for g in self._service.groups if g.id == self._group_id), None)
+        # 名前も親も変えない保存では、既にある同名の兄弟(親の削除の繰り上げで生まれる)を理由に止めない
+        unchanged = current is not None and current.name == name and current.parent_id == parent_id
+        if error is None and not unchanged and self._service.is_group_name_taken(name, parent_id, exclude_id=self._group_id):
             error = "同じ名前のグループが既にあります"
         if error is not None:
             ui.notify(error, type="warning")
