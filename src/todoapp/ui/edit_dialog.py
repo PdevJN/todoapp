@@ -7,6 +7,7 @@ from nicegui import ui
 
 from todoapp.domain.models import (
     ITEM_NAME_MAX_LENGTH,
+    Group,
     REPEATING_SCHEDULES,
     ScheduleType,
     today_estimate_seconds,
@@ -42,8 +43,10 @@ class EditDialog(DialogMixin):
         service: TodoService,
         refresh_all: Callable[[], None],
         get_standard_work_hours: Callable[[], float],
+        open_group_create: Callable[[Callable[[Group], None]], None],
     ) -> None:
         self._service = service
+        self._open_group_create = open_group_create
         self._get_standard_work_hours = get_standard_work_hours
         self._refresh_all = refresh_all
         self._item_id: str | None = None
@@ -110,9 +113,15 @@ class EditDialog(DialogMixin):
                 "selected-item",
                 r"""<q-badge :color="props.opt.label.split('\u001f')[3]">{{ props.opt.label.split('\u001f')[0] }}</q-badge>""",
             )
-            self._group_select = (
-                ui.select({None: "グループなし"}, label="グループ", value=None).classes("w-full").mark("edit-group")
-            )
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                self._group_select = (
+                    ui.select({None: "グループなし"}, label="グループ", value=None)
+                    .classes("flex-grow")
+                    .mark("edit-group")
+                )
+                ui.button("新規グループ", icon="add", on_click=lambda: self._open_group_create(self._on_group_created)).props(
+                    "flat dense"
+                )
             self._link_editor.build()
             with ui.row().classes("w-full justify-between mt-2"):
                 ui.button("削除", on_click=self._delete).props("flat color=negative")
@@ -142,13 +151,19 @@ class EditDialog(DialogMixin):
             {c.id: _category_label(c.name, c.prj_code, c.kind, c.color) for c in self._service.selectable_categories(keep_id=item.category_id)}
         )
         self._category_select.set_options(category_options, value=item.category_id)
-        group_options: dict[str | None, str] = {None: "グループなし"}
-        group_options.update({g.id: g.name for g in self._service.groups})
-        self._group_select.set_options(group_options, value=item.group_id)
+        self._set_group_options(item.group_id)
         self._link_editor.load(item.links, self._service.link_templates)
         self._update_anchor_visibility()
         self._update_work_balance()
         self.dialog.open()
+
+    def _set_group_options(self, selected: str | None) -> None:
+        options: dict[str | None, str] = {None: "グループなし"}
+        options.update({g.id: g.name for g in self._service.groups})
+        self._group_select.set_options(options, value=selected)
+
+    def _on_group_created(self, group: Group) -> None:
+        self._set_group_options(group.id)  # 作ったグループを、このフォームで選択済みにする
 
     def _update_work_balance(self) -> None:
         """標準労働時間から、本日の見積り合計(編集中の入力値を含む)を引いた残りを表示する。"""

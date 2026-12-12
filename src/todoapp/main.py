@@ -35,6 +35,7 @@ from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.edit_dialog import EditDialog
 from todoapp.ui.end_date_dialog import EndDateDialog
+from todoapp.ui.group_create_dialog import GroupCreateDialog
 from todoapp.ui.group_edit_dialog import GroupEditDialog
 from todoapp.ui.group_list_dialog import GroupListDialog
 from todoapp.ui.group_pick_dialog import GroupPickDialog
@@ -313,6 +314,7 @@ def build_app_ui(
     group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)
     group_edit_dialog = GroupEditDialog(service, refresh_all=refresh_all, confirm_dialog=confirm_dialog)
     group_pick_dialog = GroupPickDialog(service, refresh_all=refresh_all)
+    group_create_dialog = GroupCreateDialog(service, refresh_all=refresh_all)
     help_dialog = HelpDialog()
 
     main_view = MainView(
@@ -320,6 +322,7 @@ def build_app_ui(
         state,
         refresh_all=refresh_all,
         open_category_pick=category_pick_dialog.open_for,
+        open_group_pick=lambda item_id: group_pick_dialog.open_for({item_id}),
         dark_mode=dark_mode,
         initial_theme=config.theme,
         open_help=help_dialog.open,
@@ -330,7 +333,12 @@ def build_app_ui(
     )
     end_date_dialog = EndDateDialog(service, refresh_all=refresh_all)
     list_view = ListView(service, state, refresh_all=refresh_all, open_end_date_dialog=end_date_dialog.open_for)
-    edit_dialog = EditDialog(service, refresh_all=refresh_all, get_standard_work_hours=lambda: config.standard_work_hours)
+    edit_dialog = EditDialog(
+        service,
+        refresh_all=refresh_all,
+        get_standard_work_hours=lambda: config.standard_work_hours,
+        open_group_create=group_create_dialog.open,
+    )
     carry_over_dialog = CarryOverDialog(on_confirm=lambda target: carry_over_selected_items(target))
 
     def open_carry_over_dialog() -> None:
@@ -389,6 +397,7 @@ def build_app_ui(
     group_list_dialog.build()
     group_edit_dialog.build()
     group_pick_dialog.build()
+    group_create_dialog.build()
     confirm_dialog.build()
     help_dialog.build()
     settings_dialog.build()
@@ -413,6 +422,7 @@ def build_app_ui(
         group_list_dialog,
         group_edit_dialog,
         group_pick_dialog,
+        group_create_dialog,
         confirm_dialog,
         help_dialog,
         settings_dialog,

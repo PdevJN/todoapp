@@ -28,6 +28,7 @@ class MainView:
         state: AppState,
         refresh_all: Callable[[], None],
         open_category_pick: Callable[[str], None],
+        open_group_pick: Callable[[str], None],
         dark_mode: DarkMode,
         initial_theme: Theme,
         open_help: Callable[[], None],
@@ -40,6 +41,7 @@ class MainView:
         self._state = state
         self._refresh_all = refresh_all
         self._open_category_pick = open_category_pick
+        self._open_group_pick = open_group_pick
         self._dark_mode = dark_mode
         self._current_theme: Theme = initial_theme
         self._theme_actions: dict[Theme, FabAction] = {}
@@ -124,12 +126,15 @@ class MainView:
             self.render()
             # 既存アイテム・過去の実行記録の名前を、前方一致で薄く表示し、Tabで確定する
             self._new_item_input = ui.input(
-                placeholder="新しいアイテムを入力してEnter(Shift+Enterでカテゴリ選択)",
+                placeholder="新しいアイテムを入力してEnter(Shift+Enterでカテゴリ選択、Alt+Enterでグループ選択)",
                 autocomplete=self._service.item_name_candidates(),
             ).props(f"maxlength={ITEM_NAME_MAX_LENGTH}").classes("w-full")
             self._new_item_input.on("keydown.enter.exact", self._add_item, js_handler=IME_SAFE_ENTER_HANDLER)
             self._new_item_input.on(
                 "keydown.enter.shift", self._add_item_and_pick_category, js_handler=IME_SAFE_ENTER_HANDLER
+            )
+            self._new_item_input.on(
+                "keydown.enter.alt", self._add_item_and_pick_group, js_handler=IME_SAFE_ENTER_HANDLER
             )
         ui.timer(1.0, self._tick)
         return root
@@ -168,6 +173,11 @@ class MainView:
         item = self._add_item()
         if item is not None:
             self._open_category_pick(item.id)
+
+    def _add_item_and_pick_group(self) -> None:
+        item = self._add_item()
+        if item is not None:
+            self._open_group_pick(item.id)
 
     def select_all(self) -> None:
         self._state.select_items(set(self._rendered_item_ids))

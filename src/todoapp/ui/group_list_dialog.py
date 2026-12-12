@@ -5,11 +5,12 @@ from collections.abc import Callable
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import GROUP_NAME_MAX_LENGTH, validate_group_name
+from todoapp.domain.models import GROUP_NAME_MAX_LENGTH
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import format_duration, format_group_remaining
+from todoapp.ui.group_name_check import check_new_group_name
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 from todoapp.ui.table_layout import FIT_TABLE_CLASS, FIT_TABLE_CSS, fixed_width
 from todoapp.ui.vendor.sortable_table.sortable_table import SortableTable
@@ -107,9 +108,7 @@ class GroupListDialog(DialogMixin):
 
     def _add_group(self) -> None:
         name = self._new_group_input.value.strip()
-        error = validate_group_name(name)
-        if error is None and self._service.is_group_name_taken(name):
-            error = "同じ名前のグループが既にあります"
+        error = check_new_group_name(self._service, name)
         if error is not None:
             ui.notify(error, type="warning")
             return

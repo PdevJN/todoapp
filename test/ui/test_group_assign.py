@@ -83,3 +83,98 @@ async def test_a_key_works_on_the_edit_list(app_user: User, app_env: AppEnv) -> 
 
     await hides(app_user, "グループを選択")
     assert app_env.todos().items[0].group_id == group.id
+
+
+# --- グループの作成(割り当てダイアログ・編集フォーム・新規登録の入力欄) --------------------------
+
+
+async def test_pick_dialog_creates_a_group_and_assigns_it_to_the_selected_items(
+    app_user: User, app_env: AppEnv
+) -> None:
+    app_env.seed(items=[make_item("画面A"), make_item("画面B")])
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    click_row(app_user, "画面B", shift=True)
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+
+    app_user.find(content="追加して割り当て").type("  新規設計  ").trigger("keydown.enter.exact")
+
+    await hides(app_user, "グループを選択")
+    data = app_env.todos()
+    [group] = data.groups
+    assert group.name == "新規設計"
+    assert [i.group_id for i in data.items] == [group.id, group.id]
+
+
+async def test_pick_dialog_rejects_invalid_and_duplicate_names(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("画面A")], groups=[Group(name="既存")])
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+
+    app_user.find(content="追加して割り当て").type("既存").trigger("keydown.enter.exact")
+    await app_user.should_see("同じ名前のグループが既にあります")
+    app_user.find(content="追加して割り当て").type("a\tb").trigger("keydown.enter.exact")
+    await app_user.should_see("グループ名に制御文字は使えません")
+
+    await shows(app_user, "グループを選択")  # ダイアログは開いたまま
+    data = app_env.todos()
+    assert [g.name for g in data.groups] == ["既存"]
+    assert data.items[0].group_id is None
+
+
+async def test_edit_form_can_create_a_group_and_selects_it(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("画面A")])
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "e")
+    await shows(app_user, "アイテムの編集")
+
+    click_displayed(app_user, "新規グループ")
+    await shows(app_user, "グループを作成")
+    set_value(app_user, "group-create-input", "ここで作る")
+    click_displayed(app_user, "作成して選択")
+    await hides(app_user, "グループを作成")
+
+    [group] = app_env.todos().groups  # グループはその場で作られる
+    assert group.name == "ここで作る"
+    [select] = app_user.find(marker="edit-group").elements
+    assert select.value == group.id
+    click_displayed(app_user, "保存")
+    await hides(app_user, "アイテムの編集")
+    assert app_env.todos().items[0].group_id == group.id
+
+
+async def test_edit_form_create_rejects_duplicate_name_and_keeps_the_dialog_open(
+    app_user: User, app_env: AppEnv
+) -> None:
+    app_env.seed(items=[make_item("画面A")], groups=[Group(name="既存")])
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "e")
+    await shows(app_user, "アイテムの編集")
+
+    click_displayed(app_user, "新規グループ")
+    await shows(app_user, "グループを作成")
+    set_value(app_user, "group-create-input", "既存")
+    click_displayed(app_user, "作成して選択")
+
+    await app_user.should_see("同じ名前のグループが既にあります")
+    await shows(app_user, "グループを作成")
+    assert [g.name for g in app_env.todos().groups] == ["既存"]
+
+
+async def test_alt_enter_in_the_new_item_input_opens_the_group_pick(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(groups=[Group(name="G")])
+    await app_user.open("/")
+
+    app_user.find(content="新しいアイテム").type("画面X").trigger("keydown.enter.alt")
+
+    await shows(app_user, "グループを選択")
+    click_displayed(app_user, "G")
+    await hides(app_user, "グループを選択")
+    [item] = app_env.todos().items
+    assert item.name == "画面X"
+    assert item.group_id == app_env.todos().groups[0].id
