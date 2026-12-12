@@ -64,13 +64,15 @@ class GroupEditDialog(DialogMixin):
         if self._group_id is None:
             return
         name = self._name_input.value.strip()
+        group = next((g for g in self._service.groups if g.id == self._group_id), None)
+        parent_id = group.parent_id if group is not None else None
         error = validate_group_name(name)
-        if error is None and self._service.is_group_name_taken(name, exclude_id=self._group_id):
+        if error is None and self._service.is_group_name_taken(name, parent_id, exclude_id=self._group_id):
             error = "同じ名前のグループが既にあります"
         if error is not None:
             ui.notify(error, type="warning")
             return
-        self._service.edit_group(self._group_id, name=name, color=self._selected_color)
+        self._service.edit_group(self._group_id, name=name, color=self._selected_color, parent_id=parent_id)
         self.dialog.close()
         self._refresh_all()
 

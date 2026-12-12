@@ -33,7 +33,7 @@ def _spend(service: TodoService, item: TodoItem, hours: float, *, running: bool 
 def test_add_edit_move_and_delete_groups() -> None:
     service = _service()
     a, b, c = service.add_group("A"), service.add_group("B"), service.add_group("C")
-    service.edit_group(a.id, name="A2", color="red")
+    service.edit_group(a.id, name="A2", color="red", parent_id=None)
     service.move_group_to(c.id, a.id)
 
     assert [(g.name, g.color) for g in service.groups] == [("C", c.color), ("A2", "red"), ("B", b.color)]
@@ -183,3 +183,97 @@ def test_group_exists() -> None:
     assert service.group_exists(group.id)
     service.delete_groups([group.id])
     assert not service.group_exists(group.id)
+
+
+def test_name_uniqueness_is_scoped_to_the_same_parent() -> None:
+    service = _service()
+    a, b = service.add_group("A社"), service.add_group("B社")
+    service.add_group("設計", parent_id=a.id)
+
+    assert service.is_group_name_taken("設計", parent_id=a.id)
+    assert not service.is_group_name_taken("設計", parent_id=b.id)
+    assert not service.is_group_name_taken("設計")
+    assert service.is_group_name_taken("A社")
+    assert not service.is_group_name_taken("設計", parent_id="gone")
+
+
+def test_add_group_with_unknown_parent_raises() -> None:
+    with pytest.raises(KeyError):
+        _service().add_group("X", parent_id="gone")
+
+
+def test_edit_group_changing_parent_moves_it_to_the_end_of_the_new_siblings() -> None:
+    service = _service()
+    a, b = service.add_group("A"), service.add_group("B")
+    x = service.add_group("X", parent_id=a.id)
+    y = service.add_group("Y", parent_id=b.id)
+    z = service.add_group("Z", parent_id=b.id)
+
+    service.edit_group(x.id, name="X", color=x.color, parent_id=b.id)
+
+    assert [g.name for g in service.groups if g.parent_id == b.id] == ["Y", "Z", "X"]
+    service.edit_group(y.id, name="Y2", color=y.color, parent_id=b.id)
+    assert [g.name for g in service.groups if g.parent_id == b.id] == ["Y2", "Z", "X"]
+    assert z.parent_id == b.id
+
+
+def test_move_group_to_only_between_siblings() -> None:
+    service = _service()
+    a, b = service.add_group("A"), service.add_group("B")
+    x = service.add_group("X", parent_id=a.id)
+    y = service.add_group("Y", parent_id=a.id)
+
+    service.move_group_to(y.id, x.id)
+    assert [g.name for g in service.groups if g.parent_id == a.id] == ["Y", "X"]
+    with pytest.raises(ValueError):
+        service.move_group_to(x.id, b.id)
+
+
+def test_delete_group_promotes_children_one_level_up_and_ungroups_its_items() -> None:
+    service = _service()
+    a = service.add_group("A")
+    b = service.add_group("B", parent_id=a.id)
+    c = service.add_group("C", parent_id=b.id)
+    item = _item(service, "直接")
+    other = _item(service, "孫")
+    service.set_items_group([item.id], b.id)
+    service.set_items_group([other.id], c.id)
+
+    assert service.group_child_count([b.id]) == 1
+    service.delete_groups([b.id])
+
+    assert [g.id for g in service.groups] == [a.id, c.id]
+    assert c.parent_id == a.id
+    assert item.group_id is None
+    assert other.group_id == c.id
+
+
+def test_delete_top_level_group_makes_children_top_level() -> None:
+    service = _service()
+    a = service.add_group("A")
+    b = service.add_group("B", parent_id=a.id)
+    service.delete_groups([a.id])
+    assert b.parent_id is None
+
+
+def test_delete_parent_and_child_together_promotes_grandchild_to_nearest_survivor() -> None:
+    service = _service()
+    a = service.add_group("A")
+    b = service.add_group("B", parent_id=a.id)
+    c = service.add_group("C", parent_id=b.id)
+    d = service.add_group("D", parent_id=c.id)
+    service.delete_groups([b.id, c.id])
+    assert d.parent_id == a.id
+
+
+def test_undo_restores_the_hierarchy() -> None:
+    service = _service()
+    a = service.add_group("A")
+    b = service.add_group("B", parent_id=a.id)
+    service.delete_groups([a.id])
+    assert b.parent_id is None
+
+    service.undo()
+
+    restored = {g.id: g for g in service.groups}
+    assert restored[b.id].parent_id == a.id

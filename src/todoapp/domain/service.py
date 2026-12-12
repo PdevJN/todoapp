@@ -17,6 +17,7 @@ from todoapp.domain.models import (
     DoneFilter,
     ExecutionRecord,
     Group,
+    group_parent_id,
     ItemLink,
     LinkTemplate,
     ScheduleType,
@@ -769,29 +770,45 @@ class TodoService:
         item.category_id = category_id
         self._save()
 
-    def is_group_name_taken(self, name: str, exclude_id: str | None = None) -> bool:
-        """同名のグループが既にあるか。編集中のグループは`exclude_id`で除く。"""
-        return any(g.name == name and g.id != exclude_id for g in self._data.groups)
+    def is_group_name_taken(self, name: str, parent_id: str | None = None, exclude_id: str | None = None) -> bool:
+        """同じ親の中に同名のグループが既にあるか。編集中のグループは`exclude_id`で除く。存在しない親は最上位として扱う。"""
+        by_id = {g.id: g for g in self._data.groups}
+        parent = parent_id if parent_id in by_id else None
+        return any(
+            g.name == name and g.id != exclude_id and group_parent_id(by_id, g) == parent for g in self._data.groups
+        )
 
     @undoable("グループを追加")
-    def add_group(self, name: str) -> Group:
-        group = Group(name=name)
+    def add_group(self, name: str, parent_id: str | None = None) -> Group:
+        if parent_id is not None:
+            self._find_group(parent_id)
+        group = Group(name=name, parent_id=parent_id)
         self._data.groups.append(group)
         self._save()
         return group
 
     @undoable("グループを編集")
-    def edit_group(self, group_id: str, *, name: str, color: str) -> None:
+    def edit_group(self, group_id: str, *, name: str, color: str, parent_id: str | None) -> None:
         group = self._find_group(group_id)
+        if parent_id is not None:
+            self._find_group(parent_id)
         group.name = name
         group.color = color
+        if group.parent_id != parent_id:
+            group.parent_id = parent_id
+            self._data.groups.remove(group)
+            self._data.groups.append(group)  # 新しい兄弟の末尾(リストの末尾は、どの親の兄弟の末尾でもある)
         self._save()
 
     @undoable("グループの並び替え")
     def move_group_to(self, group_id: str, target_id: str) -> None:
-        """グループを、対象グループのいま居る位置へ移動する(`move_category_to`と同じ考え方)。"""
+        """同じ親の兄弟の間で、グループを対象グループのいま居る位置へ移動する。親が違えば`ValueError`。"""
         group = self._find_group(group_id)
-        target_index = self._data.groups.index(self._find_group(target_id))
+        target = self._find_group(target_id)
+        by_id = {g.id: g for g in self._data.groups}
+        if group_parent_id(by_id, group) != group_parent_id(by_id, target):
+            raise ValueError("親の違うグループの間では並び替えできません")
+        target_index = self._data.groups.index(target)
         self._data.groups.remove(group)
         self._data.groups.insert(target_index, group)
         self._save()
@@ -800,9 +817,25 @@ class TodoService:
         ids = set(group_ids)
         return sum(1 for item in self._data.items if item.group_id in ids)
 
+    def group_child_count(self, group_ids: Iterable[str]) -> int:
+        """削除したとき、1つ上の階層へ繰り上がる子グループの数(削除するグループ自身は数えない)。"""
+        ids = set(group_ids)
+        return sum(1 for g in self._data.groups if g.id not in ids and g.parent_id in ids)
+
     @undoable("グループを削除")
     def delete_groups(self, group_ids: Iterable[str]) -> None:
         ids = set(group_ids)
+        by_id = {g.id: g for g in self._data.groups}
+        for group in self._data.groups:
+            if group.id in ids:
+                continue
+            parent = group.parent_id
+            seen: set[str] = set()
+            while parent in ids and parent not in seen:  # 残るグループのうち、最も近い祖先へ繰り上げる
+                seen.add(parent)
+                ancestor = by_id.get(parent)
+                parent = ancestor.parent_id if ancestor is not None else None
+            group.parent_id = None if parent in ids else parent
         self._data.groups = [g for g in self._data.groups if g.id not in ids]
         for item in self._data.items:
             if item.group_id in ids:
