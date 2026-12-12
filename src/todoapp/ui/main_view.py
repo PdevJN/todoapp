@@ -8,12 +8,12 @@ from nicegui.elements.dark_mode import DarkMode
 from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, divider_rgb, divider_text_color, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, divider_rgb, divider_text_color, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, required_break_seconds, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
 from todoapp.ui.app_state import AppState
-from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_weekday, format_work_balance, next_due_text, schedule_label
+from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_projected_end, format_weekday, format_work_balance, next_due_text, schedule_label
 from todoapp.ui.item_links import build_link_entries, render_link_button
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
@@ -72,6 +72,8 @@ class MainView:
         self._running_remaining_label: ui.label | None = None
         self._work_balance_label: ui.label | None = None
         self._work_balance_tooltip: ui.tooltip | None = None
+        self._projected_end_label: ui.label | None = None
+        self._projected_end_tooltip: ui.tooltip | None = None
         self._elapsed_label: ui.label | None = None
         self._elapsed_item_id: str | None = None
         self._rendered_item_ids: list[str] = []
@@ -122,6 +124,10 @@ class MainView:
                 with self._work_balance_label:
                     self._work_balance_tooltip = ui.tooltip("")
                 self._work_balance_label.set_visibility(False)
+                self._projected_end_label = ui.label("").classes("text-sm ml-2 text-gray-600")
+                with self._projected_end_label:
+                    self._projected_end_tooltip = ui.tooltip("").style("white-space: pre-line")
+                self._projected_end_label.set_visibility(False)
             # 完了アイテムの表示は、未完了のみ(既定)・すべて・完了のみを切り替える
             self._done_filter_toggle = ui.toggle(
                 DONE_FILTER_LABELS, value=self._state.done_filter.value, on_change=self._on_done_filter_change
@@ -328,6 +334,7 @@ class MainView:
     def _tick(self) -> None:
         self._watch_running()
         self._update_running_indicator()
+        self._update_projected_end()
         running = self._service.running_record()
         # 割り込みはアイテムを持たないため、見積り超過の判定の対象外
         alert_target = running.item_id if running is not None and running.interrupt_kind is None else None
@@ -435,7 +442,38 @@ class MainView:
         if self._new_item_input is not None:
             self._new_item_input.set_autocomplete(self._service.item_name_candidates())
         self._update_work_balance()
+        self._update_projected_end()
         self._update_running_indicator()
+
+    def _update_projected_end(self) -> None:
+        """今日の残りを全部行った場合の終了予定時刻を、残り時間ラベルの隣に表示する(今日の表示中だけ。未完了があっても本日の見積りが無く残りが0なら`-(本日の見積りなし)`、未完了が無ければ隠す)。"""
+        label = self._projected_end_label
+        if label is None:
+            return
+        now = datetime.now()
+        projected = self._service.projected_end(now)
+        has_remaining = projected.total_remaining > 0
+        visible = self._state.view_date == now.date() and (has_remaining or projected.pending_items > 0)
+        label.set_visibility(visible)
+        if not visible:
+            return
+        if not has_remaining:
+            # 未完了のアイテムはあるが見積りが無く、残りを計算できない
+            label.set_text("終了予定 -(本日の見積りなし)")
+            if self._projected_end_tooltip is not None:
+                self._projected_end_tooltip.set_text("未完了のアイテムに本日の見積りが無いため、終了予定を計算できません")
+            return
+        label.set_text(format_projected_end(now, projected.total_remaining))
+        if self._projected_end_tooltip is not None:
+            lines = [f"残り作業 {format_estimate(projected.work_remaining / 3600)}"]
+            if projected.break_remaining > 0:
+                lines.append(f"休憩(見積り) {format_estimate(projected.break_remaining / 3600)}")
+            if projected.break_shortfall > 0:
+                lines.append(
+                    f"休憩の不足 {format_estimate(projected.break_shortfall / 3600)}"
+                    f"(作業 {format_estimate(projected.work_total / 3600)} → {format_estimate(required_break_seconds(projected.work_total) / 3600)}以上)"
+                )
+            self._projected_end_tooltip.set_text("\n".join(lines))
 
     def _update_work_balance(self) -> None:
         """標準労働時間から表示日の本日の見積り合計を引いた残りを、日付切り替えの隣に表示する。"""

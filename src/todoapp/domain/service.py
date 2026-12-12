@@ -30,9 +30,11 @@ from todoapp.domain.models import (
     can_carry_over,
     carry_over_target,
     is_category_expired,
+    is_break_item,
     is_done,
     is_due_today,
     is_skipped,
+    required_break_seconds,
     matches_done_filter,
     resolve_link_url,
     today_estimate_seconds,
@@ -160,6 +162,20 @@ def _group_totals(members: list[TodoItem], cumulative: dict[str, float]) -> Grou
         cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in members),
         over_count=over,
     )
+
+
+class ProjectedEnd(NamedTuple):
+    """`TodoService.projected_end()`の結果(秒)。"""
+
+    work_remaining: float
+    break_remaining: float
+    break_shortfall: float
+    work_total: float
+    pending_items: int = 0  # 見積りの有無に関わらず、未完了・未スキップの休憩以外のアイテム数
+
+    @property
+    def total_remaining(self) -> float:
+        return self.work_remaining + self.break_remaining + self.break_shortfall
 
 
 class TodoService:
@@ -702,6 +718,51 @@ class TodoService:
                 continue
             total += today_estimate_seconds(item, today) or 0
         return total
+
+    def projected_end(self, now: datetime) -> ProjectedEnd:
+        """今日の残りを全部行った場合に必要な時間。残りの作業・見積り済みの休憩の残り・休憩の不足分。
+
+        休憩(区切り、またはコピー除外カテゴリ)は、今日の実績と見積り済みの残りの合計が、作業時間の合計から決まる
+        必要最低時間に足りない分だけを足す。作業時間の合計は、今日の実績(休憩を除く)と残りの作業の和。
+        """
+        today = now.date()
+        actual_work = 0.0
+        actual_break = 0.0
+        for record in self._data.records:
+            if record.start_time.date() != today:
+                continue
+            item = next((i for i in self._data.items if i.id == record.item_id), None)
+            elapsed = record.elapsed_seconds(now)
+            if is_break_item(item, self.category_for_record(record)):
+                actual_break += elapsed
+            else:
+                actual_work += elapsed
+        work_remaining = 0.0
+        break_remaining = 0.0
+        pending_items = 0
+        running = self.running_record()
+        for item in self.items_due_today(today):
+            if is_done(item, today) or is_skipped(item, today):
+                continue
+            # 通常の見積りは全期間の累積と比べる値で、今日中に終わる量とは限らないため使わない。
+            # 今日の分として入力された本日の見積りから、本日の実行時間を引いた残りだけを数える。
+            # 今日すでに実行して止めたアイテムは、実績を優先して残り0とする(実行中のものだけ見積りの残りを数える)
+            today_estimate = today_estimate_seconds(item, today)
+            executed_today = self.today_total_seconds(item.id, today) > 0
+            is_running_item = running is not None and running.item_id == item.id
+            if executed_today and not is_running_item:
+                remaining = 0.0
+            else:
+                remaining = self.today_remaining_seconds(item.id, today) or 0.0
+            if is_break_item(item, self.category_for_item(item.id)):
+                break_remaining += remaining
+            else:
+                work_remaining += remaining
+                if today_estimate is None and not executed_today:
+                    pending_items += 1
+        work_total = actual_work + work_remaining
+        shortfall = max(required_break_seconds(work_total) - (actual_break + break_remaining), 0)
+        return ProjectedEnd(work_remaining, break_remaining, float(shortfall), work_total, pending_items)
 
     def work_summary(
         self, start: date, end: date, holidays: Mapping[date, str], standard_hours: float
