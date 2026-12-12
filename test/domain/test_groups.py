@@ -277,3 +277,57 @@ def test_undo_restores_the_hierarchy() -> None:
 
     restored = {g.id: g for g in service.groups}
     assert restored[b.id].parent_id == a.id
+
+
+def test_summaries_roll_up_descendants_and_keep_direct_totals() -> None:
+    service = _service()
+    a = service.add_group("A社案件")
+    b = service.add_group("テスト設計", parent_id=a.id)
+    c = service.add_group("ログイン画面", parent_id=b.id)
+    direct = _item(service, "直接", estimate=1.0)
+    mid = _item(service, "プロセス直下", estimate=2.0)
+    leaf = _item(service, "動き", estimate=3.0)
+    no_estimate = _item(service, "見積りなし")
+    service.set_items_group([direct.id], a.id)
+    service.set_items_group([mid.id], b.id)
+    service.set_items_group([leaf.id, no_estimate.id], c.id)
+    _spend(service, leaf, 4.0)
+    _spend(service, no_estimate, 1.0)
+
+    summaries = {s.group.id: s for s in service.group_summaries()}
+
+    top = summaries[a.id]
+    assert (top.item_count, top.estimate_seconds, top.cumulative_seconds, top.over_count) == (4, 6 * 3600, 5 * 3600, 1)
+    assert top.remaining_seconds == 3600
+    assert top.direct.item_count == 1 and top.direct.estimate_seconds == 3600 and top.direct.cumulative_seconds == 0
+    assert (summaries[b.id].item_count, summaries[b.id].estimate_seconds) == (3, 6 * 3600 - 3600)
+    assert (summaries[c.id].item_count, summaries[c.id].depth, summaries[c.id].parent_id) == (2, 3, b.id)
+    assert top.depth == 1 and top.parent_id is None
+
+
+def test_summaries_are_in_depth_first_order_and_as_direct_replaces_totals() -> None:
+    service = _service()
+    a = service.add_group("A")
+    d = service.add_group("D")
+    b = service.add_group("B", parent_id=a.id)
+    item = _item(service, "x", estimate=1.0)
+    service.set_items_group([item.id], a.id)
+
+    summaries = service.group_summaries()
+
+    assert [s.group.id for s in summaries] == [a.id, b.id, d.id]
+    direct = summaries[0].as_direct()
+    assert (direct.item_count, direct.estimate_seconds) == (1, 3600)
+    assert summaries[1].estimate_seconds is None
+
+
+def test_summary_with_dangling_parent_is_top_level_and_dangling_item_group_is_ignored() -> None:
+    service = _service()
+    orphan = service.add_group("孤児")
+    orphan.parent_id = "gone"
+    item = _item(service, "x", estimate=1.0)
+    item.group_id = "also-gone"
+
+    [summary] = service.group_summaries()
+
+    assert (summary.group.id, summary.depth, summary.parent_id, summary.item_count) == (orphan.id, 1, None, 0)

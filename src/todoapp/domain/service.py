@@ -17,11 +17,13 @@ from todoapp.domain.models import (
     DoneFilter,
     ExecutionRecord,
     Group,
+    group_descendant_ids,
     group_parent_id,
     ItemLink,
     LinkTemplate,
     ScheduleType,
     TodoItem,
+    ordered_groups,
     can_carry_over,
     carry_over_target,
     is_category_expired,
@@ -85,8 +87,7 @@ class ItemGapRow(NamedTuple):
     today_estimate_seconds: int | None = None  # 本日だけの限定見積り(未設定は`None`)
 
 
-class GroupSummary(NamedTuple):
-    group: Group
+class GroupTotals(NamedTuple):
     item_count: int
     estimate_seconds: int | None  # 見積りが設定されたアイテムの見積りの和。1件も無ければNone
     cumulative_seconds: float  # 全アイテム(見積り未設定を含む)の累積経過時間の和
@@ -96,6 +97,47 @@ class GroupSummary(NamedTuple):
     def remaining_seconds(self) -> float | None:
         """見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。"""
         return None if self.estimate_seconds is None else self.estimate_seconds - self.cumulative_seconds
+
+
+class GroupSummary(NamedTuple):
+    """グループの合計。先頭の5項目は、子孫のグループのアイテムを含む。`direct`は直接入れたアイテムだけ。"""
+
+    group: Group
+    item_count: int
+    estimate_seconds: int | None
+    cumulative_seconds: float
+    over_count: int
+    parent_id: str | None = None
+    depth: int = 1
+    direct: GroupTotals = GroupTotals(0, None, 0.0, 0)
+
+    @property
+    def remaining_seconds(self) -> float | None:
+        """見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。"""
+        return None if self.estimate_seconds is None else self.estimate_seconds - self.cumulative_seconds
+
+    def as_direct(self) -> GroupSummary:
+        """直接入れたアイテムだけの合計に置き換えたコピー(表示の整形に同じ関数を使うため)。"""
+        d = self.direct
+        return self._replace(
+            item_count=d.item_count,
+            estimate_seconds=d.estimate_seconds,
+            cumulative_seconds=d.cumulative_seconds,
+            over_count=d.over_count,
+        )
+
+
+def _group_totals(members: list[TodoItem], cumulative: dict[str, float]) -> GroupTotals:
+    # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める(`is_over_estimate`と同じ)
+    estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
+    with_estimate = [seconds for seconds in estimates.values() if seconds > 0]
+    over = sum(1 for item in members if 0 < estimates[item.id] < cumulative.get(item.id, 0.0))
+    return GroupTotals(
+        item_count=len(members),
+        estimate_seconds=sum(with_estimate) if with_estimate else None,
+        cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in members),
+        over_count=over,
+    )
 
 
 class TodoService:
@@ -862,25 +904,32 @@ class TodoService:
         return next((g for g in self._data.groups if g.id == item.group_id), None)
 
     def group_summaries(self) -> list[GroupSummary]:
-        """全グループの合計(登録順)。記録は1回だけ走査する。"""
+        """全グループの合計(深さ優先の順)。記録は1回だけ走査する。親は子孫のアイテムを足し上げる。"""
         now = self._clock()
         cumulative: dict[str, float] = {}
         for record in self._data.records:
             cumulative[record.item_id] = cumulative.get(record.item_id, 0.0) + record.elapsed_seconds(now)
+        groups = self._data.groups
+        by_id = {g.id: g for g in groups}
+        members_by_group: dict[str, list[TodoItem]] = {}
+        for item in self._data.items:
+            if item.group_id is not None and item.group_id in by_id:
+                members_by_group.setdefault(item.group_id, []).append(item)
         summaries: list[GroupSummary] = []
-        for group in self._data.groups:
-            members = [item for item in self._data.items if item.group_id == group.id]
-            # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める(`is_over_estimate`と同じ)
-            estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
-            with_estimate = [seconds for seconds in estimates.values() if seconds > 0]
-            over = sum(1 for item in members if 0 < estimates[item.id] < cumulative.get(item.id, 0.0))
+        for group, depth in ordered_groups(groups):
+            own = members_by_group.get(group.id, [])
+            members = own + [m for gid in group_descendant_ids(groups, group.id) for m in members_by_group.get(gid, [])]
+            total = _group_totals(members, cumulative)
             summaries.append(
                 GroupSummary(
                     group=group,
-                    item_count=len(members),
-                    estimate_seconds=sum(with_estimate) if with_estimate else None,
-                    cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in members),
-                    over_count=over,
+                    item_count=total.item_count,
+                    estimate_seconds=total.estimate_seconds,
+                    cumulative_seconds=total.cumulative_seconds,
+                    over_count=total.over_count,
+                    parent_id=group_parent_id(by_id, group),
+                    depth=depth,
+                    direct=_group_totals(own, cumulative),
                 )
             )
         return summaries
