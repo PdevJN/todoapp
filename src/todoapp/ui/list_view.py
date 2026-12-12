@@ -7,7 +7,7 @@ from datetime import date
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, DIFFICULTY_UNSET_LABEL, ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, divider_text_color, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, DIFFICULTY_UNSET_LABEL, ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, divider_text_color, expired_category_tooltip, group_descendant_ids, group_path_text, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, needs_estimate, ordered_groups
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
 from todoapp.ui.formatting import (
@@ -121,6 +121,7 @@ class ListView:
                             <q-tooltip v-if="props.row.schedule_tip">{{ props.row.schedule_tip }}</q-tooltip>
                         </q-badge>
                         <q-badge v-if="props.row.skipped" outline color="grey">スキップ</q-badge>
+                        <q-badge v-if="props.row.needs_estimate" outline color="orange">見積りなし<q-tooltip>見積り未設定(編集で設定できます)</q-tooltip></q-badge>
                         <q-badge v-if="props.row.carried" outline color="orange">{{ props.row.carried }}</q-badge>
                         <q-badge outline :color="props.row.category_color" class="ellipsis" style="max-width: 100%">
                             <span v-if="props.row.category_expired">❗️</span>{{ props.row.category_label }}
@@ -294,6 +295,7 @@ class ListView:
                     "name": item.name,
                     "done": is_done(item, today),
                     "skipped": is_skipped(item, today),
+                    "needs_estimate": needs_estimate(item, today),
                     "carried": carried_badge_text(item) or "",
                     "schedule": schedule_label(item),
                     "schedule_tip": next_due_text(item, today) or "",
