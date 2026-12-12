@@ -24,6 +24,7 @@ class ScheduleType(str, Enum):
 # カテゴリの入力文字数の上限と、予約名(カテゴリ未設定の表示名)
 ITEM_NAME_MAX_LENGTH = 50
 CATEGORY_NAME_MAX_LENGTH = 30
+GROUP_NAME_MAX_LENGTH = 30
 CATEGORY_KIND_MAX_LENGTH = 20
 CATEGORY_PRJ_CODE_MAX_LENGTH = 20
 UNCATEGORIZED_NAME = "未定"
@@ -81,6 +82,24 @@ class Category:
             expiry_date=date.fromisoformat(expiry_date) if expiry_date else None,
             color=data.get("color") or random.choice(CATEGORY_COLORS),
             prj_code=data.get("prj_code", ""),
+        )
+
+
+@dataclass
+class Group:
+    name: str
+    color: str = CATEGORY_COLORS[0]
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "color": self.color}
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> Group:
+        return Group(
+            id=data.get("id") or uuid.uuid4().hex,
+            name=data["name"],
+            color=data.get("color") or CATEGORY_COLORS[0],
         )
 
 
@@ -156,6 +175,17 @@ def validate_manual_record(
     for other_start, other_end in others:
         if start < other_end and other_start < end:
             return "同じ日の他の記録と時間が重なっています"
+    return None
+
+
+def validate_group_name(name: str) -> str | None:
+    """グループ名を検証する。問題があればその内容(表示用メッセージ)を、無ければNoneを返す。呼び出し側で前後の空白を除いた値を渡す。"""
+    if not name:
+        return "グループ名を入力してください"
+    if has_control_chars(name):
+        return "グループ名に制御文字は使えません"
+    if len(name) > GROUP_NAME_MAX_LENGTH:
+        return f"グループ名は{GROUP_NAME_MAX_LENGTH}文字以内で入力してください"
     return None
 
 
@@ -290,6 +320,7 @@ class TodoItem:
     today_estimate_hours: float = 0.0  # 本日だけの限定見積り。有効かどうかはtoday_estimate_seconds()で判定する
     today_estimate_date: date | None = None  # 限定見積りを設定した日
     category_id: str | None = None
+    group_id: str | None = None  # 所属するグループ(1つだけ。未設定はグループなし)
     done_date: date | None = None  # 完了した日(最後に完了にした日)。判定はis_done()を使う
     skip_date: date | None = None  # スキップした日(繰り返しのアイテムのみ有効)。判定はis_skipped()を使う
     carried_from: date | None = None  # 初めて繰り越したときの元の基準日(当日のアイテムのみ有効)
@@ -307,6 +338,7 @@ class TodoItem:
             "today_estimate_hours": self.today_estimate_hours,
             "today_estimate_date": self.today_estimate_date.isoformat() if self.today_estimate_date else None,
             "category_id": self.category_id,
+            "group_id": self.group_id,
             "done_date": self.done_date.isoformat() if self.done_date else None,
             "skip_date": self.skip_date.isoformat() if self.skip_date else None,
             "carried_from": self.carried_from.isoformat() if self.carried_from else None,
@@ -330,6 +362,7 @@ class TodoItem:
             today_estimate_hours=data.get("today_estimate_hours", 0.0),
             today_estimate_date=date.fromisoformat(today_estimate_date) if today_estimate_date else None,
             category_id=data.get("category_id"),
+            group_id=data.get("group_id"),
             done_date=date.fromisoformat(done_date) if done_date else None,
             skip_date=date.fromisoformat(skip_date) if skip_date else None,
             carried_from=date.fromisoformat(carried_from) if carried_from else None,
@@ -408,6 +441,7 @@ class AppData:
     records: list[ExecutionRecord]
     categories: list[Category] = field(default_factory=list)
     link_templates: list[LinkTemplate] = field(default_factory=list)
+    groups: list[Group] = field(default_factory=list)
     estimate_history: list[DailyEstimate] = field(default_factory=list)
     workday_overrides: dict[date, bool] = field(default_factory=dict)  # 既定(平日・祝日以外)と違う稼働日の指定
 

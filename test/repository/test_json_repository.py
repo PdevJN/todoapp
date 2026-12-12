@@ -9,6 +9,7 @@ from todoapp.domain.models import (
     AppData,
     DailyEstimate,
     ExecutionRecord,
+    Group,
     ItemLink,
     LinkTemplate,
     ScheduleType,
@@ -273,3 +274,24 @@ def test_load_migrates_v2_file_and_seeds_history_from_todays_estimates(tmp_path:
     assert loaded.estimate_history == [DailyEstimate(date(2026, 10, 22), "i1", 5400)]
     assert loaded.workday_overrides == {}
     assert (tmp_path / "todos.json.v2.bak").read_text(encoding="utf-8") == original
+
+
+def test_groups_and_item_group_id_are_saved_and_loaded(tmp_path: Path) -> None:
+    repository = JsonTodoRepository(tmp_path / "todos.json")
+    group = Group(name="テスト設計", color="blue")
+    item = TodoItem(
+        name="ログイン画面", schedule_type=ScheduleType.ONE_TIME, anchor_date=date(2026, 12, 1), group_id=group.id
+    )
+    repository.save(AppData(items=[item], records=[], groups=[group]))
+
+    loaded = repository.load()
+
+    assert loaded.groups == [group]
+    assert loaded.items[0].group_id == group.id
+
+
+def test_file_without_groups_loads_as_empty_groups(tmp_path: Path) -> None:
+    path = tmp_path / "todos.json"
+    path.write_text('{"version": 3, "items": [], "records": []}', encoding="utf-8")
+
+    assert JsonTodoRepository(path).load().groups == []
