@@ -1038,6 +1038,7 @@ def _click_next_button(user: User, *, shift: bool) -> None:
     with user.client:
         for listener in button._event_listeners.values():  # noqa: SLF001
             if listener.type == "click":
+                assert listener.handler is not None
                 listener.handler(GenericEventArguments(sender=button, client=user.client, args={"shiftKey": shift}))
 
 

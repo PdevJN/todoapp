@@ -5,6 +5,7 @@ import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
+from typing import Any
 
 import pytest
 from nicegui.testing import User
@@ -37,7 +38,7 @@ async def _open_app(env: AppEnv) -> AsyncIterator[tuple[User, TodoService]]:
         yield user, shared
 
 
-def _seed_running(env: AppEnv, **item_kwargs: object) -> TodoItem:
+def _seed_running(env: AppEnv, **item_kwargs: Any) -> TodoItem:
     item = make_item("設計", **item_kwargs)
     env.seed(items=[item], records=[make_record(item, datetime.now() - timedelta(hours=1), None)])
     return item

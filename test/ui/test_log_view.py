@@ -475,7 +475,7 @@ async def test_category_mode_truncates_long_category_name_and_shows_full_name_in
 
 
 # `◀`/`▶`は稼働日へ移動する。実行する曜日に関わらず前日・翌日へ動くよう、前後の日を稼働日にしておく
-_WORKDAYS_AROUND_TODAY = {TODAY - timedelta(days=1): True, TODAY + timedelta(days=1): True}
+_WORKDAYS_AROUND_TODAY = {d: True for d in (TODAY - timedelta(days=1), TODAY, TODAY + timedelta(days=1))}
 
 
 def _yesterday_at(hour: int, minute: int = 0) -> datetime:
