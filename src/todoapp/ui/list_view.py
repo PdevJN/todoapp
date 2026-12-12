@@ -6,7 +6,7 @@ from datetime import date
 from nicegui import ui
 from nicegui.events import GenericEventArguments, TableSelectionEventArguments
 
-from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, has_control_chars, has_ended, is_category_expired, is_done, is_skipped
+from todoapp.domain.models import ITEM_NAME_MAX_LENGTH, REPEATING_SCHEDULES, ScheduleType, expired_category_tooltip, group_descendant_ids, has_control_chars, has_ended, is_category_expired, is_done, is_skipped, ordered_groups
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState, Screen
 from todoapp.ui.formatting import (
@@ -226,12 +226,14 @@ class ListView:
         anchor_filter = date.fromisoformat(anchor_filter_value) if anchor_filter_value else None
         groups_by_id = {g.id: g for g in self._service.groups}
         group_options = {_GROUP_ALL: "すべて", _GROUP_NONE: "グループなし"}
-        group_options.update({g.id: g.name for g in groups_by_id.values()})
+        group_options.update({g.id: "　" * (depth - 1) + g.name for g, depth in ordered_groups(self._service.groups)})
         if self._group_filter.options != group_options:
             self._group_filter.set_options(group_options)
         if self._group_filter.value not in group_options:
             self._group_filter.value = _GROUP_ALL  # 絞り込み中のグループが無くなった(削除・Undo)ら解除する
         group_filter = self._group_filter.value
+        # 上の段を選ぶと、その下のグループのアイテムも含めて絞り込む
+        filter_ids = {group_filter} | group_descendant_ids(self._service.groups, group_filter) if group_filter in groups_by_id else set()
 
         rows = []
         for item in self._service.items:
@@ -246,7 +248,7 @@ class ListView:
             group = groups_by_id.get(item.group_id) if item.group_id else None
             if group_filter == _GROUP_NONE and group is not None:
                 continue
-            if group_filter not in (_GROUP_ALL, _GROUP_NONE) and item.group_id != group_filter:
+            if group_filter not in (_GROUP_ALL, _GROUP_NONE) and item.group_id not in filter_ids:
                 continue
             cumulative = self._service.cumulative_seconds(item.id)
             remaining = self._service.remaining_seconds(item.id)
