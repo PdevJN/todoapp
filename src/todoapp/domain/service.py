@@ -32,6 +32,7 @@ from todoapp.domain.models import (
     is_category_expired,
     is_break_item,
     is_done,
+    is_finished,
     is_due_today,
     is_skipped,
     required_break_seconds,
@@ -118,6 +119,7 @@ class GroupTotals(NamedTuple):
     over_count: int  # 累積が見積りを超えているアイテムの数
     estimated_cumulative_seconds: float = 0.0  # 見積りが設定されたアイテムだけの累積経過時間の和
     estimated_count: int = 0  # 見積りが設定されたアイテムの数
+    unfinished_count: int = 0  # 終わっていないアイテムの数(`is_finished()`。集計画面の`進行中のみ`の絞り込み用)
 
     @property
     def remaining_seconds(self) -> float | None:
@@ -138,6 +140,7 @@ class GroupSummary(NamedTuple):
     direct: GroupTotals = GroupTotals(0, None, 0.0, 0)
     estimated_cumulative_seconds: float = 0.0  # 見積りが設定されたアイテムだけの累積経過時間の和
     estimated_count: int = 0  # 見積りが設定されたアイテムの数
+    unfinished_count: int = 0  # 終わっていないアイテムの数(子孫を含む。`is_finished()`)
 
     @property
     def remaining_seconds(self) -> float | None:
@@ -157,10 +160,11 @@ class GroupSummary(NamedTuple):
             over_count=d.over_count,
             estimated_cumulative_seconds=d.estimated_cumulative_seconds,
             estimated_count=d.estimated_count,
+            unfinished_count=d.unfinished_count,
         )
 
 
-def _group_totals(members: list[TodoItem], cumulative: dict[str, float]) -> GroupTotals:
+def _group_totals(members: list[TodoItem], cumulative: dict[str, float], today: date) -> GroupTotals:
     # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める(`is_over_estimate`と同じ)
     estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
     with_estimate = [seconds for seconds in estimates.values() if seconds > 0]
@@ -173,6 +177,7 @@ def _group_totals(members: list[TodoItem], cumulative: dict[str, float]) -> Grou
         over_count=over,
         estimated_cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in estimated),
         estimated_count=len(estimated),
+        unfinished_count=sum(1 for item in members if not is_finished(item, today)),
     )
 
 
@@ -1195,6 +1200,7 @@ class TodoService:
     def group_summaries(self) -> list[GroupSummary]:
         """全グループの合計(深さ優先の順)。記録は1回だけ走査する。親は子孫のアイテムを足し上げる。"""
         cumulative = self._cumulative_by_item()
+        today = self._clock().date()
         groups = self._data.groups
         by_id = {g.id: g for g in groups}
         members_by_group: dict[str, list[TodoItem]] = {}
@@ -1208,7 +1214,7 @@ class TodoService:
             orphan = depth == 1 and group_parent_id(by_id, group) is not None
             descendants = set() if orphan else group_descendant_ids(groups, group.id)
             members = own + [m for gid in descendants for m in members_by_group.get(gid, [])]
-            total = _group_totals(members, cumulative)
+            total = _group_totals(members, cumulative, today)
             summaries.append(
                 GroupSummary(
                     group=group,
@@ -1218,9 +1224,10 @@ class TodoService:
                     over_count=total.over_count,
                     estimated_cumulative_seconds=total.estimated_cumulative_seconds,
                     estimated_count=total.estimated_count,
+                    unfinished_count=total.unfinished_count,
                     parent_id=group_parent_id(by_id, group),
                     depth=depth,
-                    direct=_group_totals(own, cumulative),
+                    direct=_group_totals(own, cumulative, today),
                 )
             )
         return summaries
@@ -1252,12 +1259,17 @@ class TodoService:
             self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0)
         self._save()
 
-    def difficulty_summaries(self) -> list[DifficultySummary]:
-        """難易度(易・中・難・未設定)ごとの合計。累積は全アイテム、GAPは見積りがあるアイテムだけで数える。"""
+    def difficulty_summaries(self, *, finished_only: bool = False) -> list[DifficultySummary]:
+        """難易度(易・中・難・未設定)ごとの合計。累積は全アイテム、GAPは見積りがあるアイテムだけで数える。
+
+        `finished_only`なら終わったアイテム(`is_finished()`)だけで数える(作業途中のGAPを振り返りに混ぜないため)。
+        """
         cumulative = self._cumulative_by_item()
+        today = self._clock().date()
+        items = [item for item in self._data.items if not finished_only or is_finished(item, today)]
         summaries: list[DifficultySummary] = []
         for difficulty in (Difficulty.EASY, Difficulty.NORMAL, Difficulty.HARD, None):
-            members = [item for item in self._data.items if item.difficulty is difficulty]
+            members = [item for item in items if item.difficulty is difficulty]
             # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める
             estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
             estimated = [item for item in members if estimates[item.id] > 0]

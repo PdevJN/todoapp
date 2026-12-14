@@ -829,6 +829,16 @@ def has_ended(item: TodoItem, today: date) -> bool:
     return item.schedule_type in REPEATING_SCHEDULES and item.end_date is not None and today > item.end_date
 
 
+def is_finished(item: TodoItem, today: date) -> bool:
+    """終わったアイテムか(集計画面の絞り込み用)。完了した当日・未定と、終了日を過ぎた繰り返し。
+
+    繰り返しの完了はその日だけ(翌日には未完了に戻る)なので、終わったには数えない。
+    """
+    if item.schedule_type in REPEATING_SCHEDULES:
+        return has_ended(item, today)
+    return is_done(item, today)
+
+
 def validate_end_date(schedule_type: ScheduleType, anchor_date: date, end_date: date | None) -> str | None:
     """終了日の検証。問題があれば警告文、無ければ`None`。毎日は基準日を使わないため、基準日とは比べない。"""
     if end_date is None:

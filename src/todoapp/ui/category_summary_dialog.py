@@ -15,6 +15,7 @@ from todoapp.domain.models import (
     Category,
 )
 from todoapp.domain.service import DifficultySummary, GroupSummary, InterruptTotals, ItemGapRow, TodoService
+from todoapp.ui.date_nav import DateNav
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
     DONE_TEXT_CLASSES,
@@ -51,6 +52,23 @@ _ITEM_ROW_CLASSES = "w-full items-center border-b py-1 px-1 no-wrap gap-1"
 # 数値の列は全タブで同じ幅にする(`Shift`で秒まで出しても`+100:00:00`が収まる幅)
 _ITEM_NUMBER_CLASSES = "w-24 text-right font-mono px-1"
 _ALL_TIME_SCOPE = "全期間・現存する全アイテム(完了・終了済みを含む)"
+_DATED_TABS = (_TAB_CATEGORY, _TAB_ITEM, _TAB_INTERRUPT)
+
+# 全期間のタブの絞り込み(開くたびに既定から。保存しない)。「終わった」は`is_finished()`
+_GROUP_FILTER_ACTIVE = "active"
+_GROUP_FILTER_ALL = "all"
+_GROUP_FILTER_LABELS = {_GROUP_FILTER_ACTIVE: "進行中のみ", _GROUP_FILTER_ALL: "すべて"}
+_GROUP_SCOPES = {
+    _GROUP_FILTER_ACTIVE: "全期間・終わっていないアイテムがあるグループ(合計は完了・終了済みを含む)",
+    _GROUP_FILTER_ALL: _ALL_TIME_SCOPE,
+}
+_DIFFICULTY_FILTER_ALL = "all"
+_DIFFICULTY_FILTER_FINISHED = "finished"
+_DIFFICULTY_FILTER_LABELS = {_DIFFICULTY_FILTER_ALL: "すべて", _DIFFICULTY_FILTER_FINISHED: "終わったものだけ"}
+_DIFFICULTY_SCOPES = {
+    _DIFFICULTY_FILTER_ALL: _ALL_TIME_SCOPE,
+    _DIFFICULTY_FILTER_FINISHED: "全期間・終わったアイテム(完了した当日・未定と、終了日を過ぎた繰り返し)",
+}
 
 
 def _day_text(day: date) -> str:
@@ -154,8 +172,14 @@ class CategorySummaryDialog(DialogMixin):
         holidays: dict[date, str],
         get_interrupt_kinds: Callable[[], list[str]],
         open_workday_settings: Callable[[], None],
+        next_workday: Callable[[date, int], date | None],
     ) -> None:
         self._service = service
+        # カテゴリ別・アイテム別・割り込み別の表示日(開くたびに今日から。保存しない)
+        self._view_date = date.today()
+        self._date_nav = DateNav(next_workday, self._on_view_date_change, "summary")
+        self._group_filter = _GROUP_FILTER_ACTIVE
+        self._difficulty_filter = _DIFFICULTY_FILTER_ALL
         self._get_interrupt_kinds = get_interrupt_kinds
         self._selected_key: str | None = None
         self._built = False
@@ -188,6 +212,8 @@ class CategorySummaryDialog(DialogMixin):
                 self.difficulty_tab = ui.tab(_TAB_DIFFICULTY)
                 self.interrupt_tab = ui.tab(_TAB_INTERRUPT)
                 self.work_tab = ui.tab(_TAB_WORK)
+            # 日付を持つタブ(カテゴリ別・アイテム別・割り込み別)を表示している間だけ出す
+            self._date_nav_row = self._date_nav.build().mark("summary-date-nav")
             # タブの領域が縮められると、はみ出した内容(稼働日の格子の下の方など)がクリップされて押せなくなる。
             # 縮めずに内容の高さを保ち、ダイアログ(カード)側をスクロールさせる
             with ui.tab_panels(self.tabs, value=_TAB_CATEGORY).classes("w-full flex-none"):
@@ -210,11 +236,25 @@ class CategorySummaryDialog(DialogMixin):
                     self.group_pie_container, self.group_pie_chart, self.group_pie_empty_label = self._build_pie(
                         _CATEGORY_TOOLTIP_FORMATTER, "累積のあるグループがありません"
                     )
+                    self._group_filter_toggle = (
+                        ui.toggle(_GROUP_FILTER_LABELS, value=self._group_filter, on_change=self._on_group_filter_change)
+                        .props("dense")
+                        .mark("summary-group-filter")
+                    )
                     self._scope_labels["group"] = self._scope_label("group")
                     self.group_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.difficulty_tab).classes("p-0 gap-2"):
                     self.difficulty_pie_container, self.difficulty_pie_chart, self.difficulty_pie_empty_label = (
                         self._build_pie(_GAP_TOOLTIP_FORMATTER, "累積のある難易度がありません")
+                    )
+                    self._difficulty_filter_toggle = (
+                        ui.toggle(
+                            _DIFFICULTY_FILTER_LABELS,
+                            value=self._difficulty_filter,
+                            on_change=self._on_difficulty_filter_change,
+                        )
+                        .props("dense")
+                        .mark("summary-difficulty-filter")
                     )
                     self._scope_labels["difficulty"] = self._scope_label("difficulty")
                     self.difficulty_container = ui.column().classes("w-full gap-0")
@@ -226,7 +266,7 @@ class CategorySummaryDialog(DialogMixin):
                     self.interrupt_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.work_tab).classes("p-0 gap-2"):
                     self.work_panel.build()
-            ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
+            ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end").mark("summary-close")
         self._built = True
 
     def _scope_label(self, key: str) -> ui.label:
@@ -245,17 +285,68 @@ class CategorySummaryDialog(DialogMixin):
         self._collapsed_groups = set()  # 折りたたんだグループ(開くたびに空から)
         self.tabs.set_value(_TAB_CATEGORY)
         self.work_panel.reset()
+        self._view_date = date.today()
+        self._date_nav.set(self._view_date)
+        self._group_filter = _GROUP_FILTER_ACTIVE
+        self._group_filter_toggle.set_value(self._group_filter)
+        self._difficulty_filter = _DIFFICULTY_FILTER_ALL
+        self._difficulty_filter_toggle.set_value(self._difficulty_filter)
+        self._apply_date_nav_visibility()
         self.refresh()
         self.dialog.open()
 
+    def accepts_date_keys(self) -> bool:
+        """`←`・`→`で表示日を動かせるか(表示中で、日付を持つタブを選んでいるとき)。"""
+        return self.is_open() and self.tabs.value in _DATED_TABS
+
+    def step_view_workday(self, direction: int) -> None:
+        self._date_nav.step_workday(direction)
+
+    def shift_view_date(self, days: int) -> None:
+        self._date_nav.shift(days)
+
+    def _on_view_date_change(self, day: date) -> None:
+        self._view_date = day
+        self.refresh()
+
+    def _on_group_filter_change(self) -> None:
+        self._group_filter = str(self._group_filter_toggle.value)
+        self._refresh_scope_labels(self._view_date)
+        self._refresh_groups(self._group_summaries())
+
+    def _on_difficulty_filter_change(self) -> None:
+        self._difficulty_filter = str(self._difficulty_filter_toggle.value)
+        self._refresh_scope_labels(self._view_date)
+        self._refresh_difficulties(self._difficulty_summaries())
+
+    def _group_summaries(self) -> list[GroupSummary]:
+        summaries = self._service.group_summaries()
+        if self._group_filter == _GROUP_FILTER_ALL:
+            return summaries
+        # 終わっていないアイテムが子孫を含めて1件も無いグループは隠す(親の件数は子孫を含むので、親は残る)
+        return [s for s in summaries if s.unfinished_count > 0]
+
+    def _difficulty_summaries(self) -> list[DifficultySummary]:
+        return self._service.difficulty_summaries(finished_only=self._difficulty_filter == _DIFFICULTY_FILTER_FINISHED)
+
+    def _apply_date_nav_visibility(self) -> None:
+        self._date_nav_row.set_visibility(self.tabs.value in _DATED_TABS)
+
+    def _day_header(self) -> str:
+        """列見出し。今日なら`本日`、過去・未来の日なら`12/14`。"""
+        return "本日" if self._view_date == date.today() else f"{self._view_date:%m/%d}"
+
+    def _no_records_text(self) -> str:
+        return "本日の記録はまだありません" if self._view_date == date.today() else "この日の記録はありません"
+
     def refresh(self) -> None:
-        today = date.today()
+        today = self._view_date  # カテゴリ別・アイテム別・割り込み別の表示日
         self._refresh_scope_labels(today)
         category_totals = self._service.category_today_totals(today)
         self._refresh_pie(self._service.category_today_all_totals(today))
         self._refresh_items(self._service.item_gap_rows(today))
-        self._refresh_groups(self._service.group_summaries())
-        self._refresh_difficulties(self._service.difficulty_summaries())
+        self._refresh_groups(self._group_summaries())
+        self._refresh_difficulties(self._difficulty_summaries())
         self._refresh_interrupts(today)
         if self.is_open():
             self.work_panel.refresh()
@@ -268,11 +359,11 @@ class CategorySummaryDialog(DialogMixin):
                 for category_id, seconds in category_totals.items()
             ]
             if not rows:
-                ui.label("本日の記録はまだありません").classes("text-gray-400 italic")
+                ui.label(self._no_records_text()).classes("text-gray-400 italic")
             else:
                 with ui.row().classes("w-full justify-between px-1 text-xs text-gray-500 font-bold"):
                     ui.label("カテゴリ")
-                    ui.label("本日")
+                    ui.label(self._day_header())
             for category_id, category, seconds in rows:
                 self._render_category_row(category_id, category, seconds)
             if rows:
@@ -288,7 +379,7 @@ class CategorySummaryDialog(DialogMixin):
             else:
                 with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
                     ui.label("種別").classes("col")
-                    ui.label("本日").classes(_ITEM_NUMBER_CLASSES)
+                    ui.label(self._day_header()).classes(_ITEM_NUMBER_CLASSES)
             for kind in sorted(kind_totals):
                 with ui.row().classes(_ITEM_ROW_CLASSES):
                     with ui.label(kind).classes("col ellipsis"):
@@ -300,8 +391,8 @@ class CategorySummaryDialog(DialogMixin):
         texts = {
             "category": f"{day}の実行時間",
             "item": f"{day}の対象・実行したアイテム(累積・見積り・GAPは全期間)",
-            "group": _ALL_TIME_SCOPE,
-            "difficulty": _ALL_TIME_SCOPE,
+            "group": _GROUP_SCOPES[self._group_filter],
+            "difficulty": _DIFFICULTY_SCOPES[self._difficulty_filter],
             "interrupt": f"{day}の割り込み",
         }
         for key, text in texts.items():
@@ -311,13 +402,16 @@ class CategorySummaryDialog(DialogMixin):
         # タブの初期値が設定される組み立て中にも呼ばれるため、部品が揃うまでは何もしない
         if self._built:
             self._apply_pie_visibility()
+            self._apply_date_nav_visibility()
 
     def _refresh_items(self, rows: list[ItemGapRow]) -> None:
         self._update_pie(self.gap_pie_chart, self.gap_pie_empty_label, gap_pie_data(rows))
         self.item_container.clear()
         with self.item_container:
             if not rows:
-                ui.label("本日のアイテムはありません").classes("text-gray-400 italic")
+                ui.label(
+                    "本日のアイテムはありません" if self._view_date == date.today() else "この日のアイテムはありません"
+                ).classes("text-gray-400 italic")
                 return
             self._render_item_header()
             for row in rows:
@@ -419,7 +513,7 @@ class CategorySummaryDialog(DialogMixin):
 
     def _toggle_group(self, group_id: str) -> None:
         self._collapsed_groups ^= {group_id}
-        self._refresh_groups(self._service.group_summaries())
+        self._refresh_groups(self._group_summaries())
 
     def _render_group_row(self, summary: GroupSummary, has_children: bool, direct: bool = False) -> None:
         depth = summary.depth + (1 if direct else 0)
@@ -460,8 +554,8 @@ class CategorySummaryDialog(DialogMixin):
         with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
             ui.label("アイテム名").classes("col")
             ui.label("難易度").classes("w-12 text-center")
-            today_text = f"{_day_text(date.today())}の実行時間"
-            for label, tip in (("本日", today_text), ("累積", "全期間"), ("見積り", "全期間"), ("GAP", "全期間")):
+            today_text = f"{_day_text(self._view_date)}の実行時間"
+            for label, tip in ((self._day_header(), today_text), ("累積", "全期間"), ("見積り", "全期間"), ("GAP", "全期間")):
                 with ui.label(label).classes(_ITEM_NUMBER_CLASSES):
                     ui.tooltip(tip)
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
@@ -16,7 +16,8 @@ from todoapp.domain.models import (
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState
 from todoapp.ui.dialog_base import DialogMixin
-from todoapp.ui.formatting import DONE_TEXT_CLASSES, format_duration, format_hhmm, format_weekday
+from todoapp.ui.formatting import DONE_TEXT_CLASSES, format_duration, format_hhmm
+from todoapp.ui.date_nav import DateNav
 from todoapp.ui.js_handlers import CLIPBOARD_COPY_HANDLER
 
 _MODE_ORDER = "order"
@@ -39,7 +40,6 @@ class LogView(DialogMixin):
         next_workday: Callable[[date, int], date | None],
         open_interrupt_assign: Callable[[str], None],
     ) -> None:
-        self._next_workday = next_workday
         self._open_interrupt_assign = open_interrupt_assign
         self._service = service
         self._state = state
@@ -48,6 +48,7 @@ class LogView(DialogMixin):
         self._select_anchor_index: int | None = None
         self._mode = _MODE_ORDER
         self._view_date = date.today()
+        self._date_nav = DateNav(next_workday, self._on_view_date_change, "log")
         self._category_signature: list[tuple[str | None, list[tuple[str, bool]]]] = []
         self._category_time_labels: list[tuple[ui.label, list[ui.label]]] = []
 
@@ -59,13 +60,7 @@ class LogView(DialogMixin):
                     _MODE_LABELS, value=self._mode, on_change=self._on_mode_change
                 ).props("dense")
             # 表示する日を前後の日・日付入力で切り替える(開くたびに当日から始まり、保存しない)
-            with ui.row().classes("items-center gap-1"):
-                self._nav_button("chevron_left", -1).mark("log-prev-day")
-                self._date_input = ui.input(
-                    value=self._view_date.isoformat(), on_change=self._on_view_date_change
-                ).props("type=date dense")
-                self._weekday_label = ui.label(format_weekday(self._view_date))
-                self._nav_button("chevron_right", 1).mark("log-next-day")
+            self._date_nav.build()
             self.log_container = ui.column().classes("w-full gap-1")
             with ui.row().classes("w-full justify-end gap-2"):
                 self.copy_button = ui.button("経過時間をコピー", icon="content_copy").props("flat")
@@ -86,8 +81,7 @@ class LogView(DialogMixin):
         self.mode_toggle.set_value(_MODE_ORDER)
         self._apply_card_width()
         self._view_date = date.today()
-        self._date_input.set_value(self._view_date.isoformat())
-        self._weekday_label.set_text(format_weekday(self._view_date))
+        self._date_nav.set(self._view_date)
         self._render()
         self.dialog.open()
 
@@ -133,33 +127,14 @@ class LogView(DialogMixin):
             ui.notify("クリップボードへのコピーに失敗しました", type="negative")
 
     def shift_view_date(self, days: int) -> None:
-        self._date_input.value = (self._view_date + timedelta(days=days)).isoformat()
+        self._date_nav.shift(days)
 
     def step_view_workday(self, direction: int) -> None:
         """前後の稼働日へ表示日を切り替える(未稼働日は飛ばす)。無ければ警告する。"""
-        target = self._next_workday(self._view_date, direction)
-        if target is None:
-            ui.notify("移動できる稼働日がありません", type="warning")
-            return
-        self._date_input.value = target.isoformat()
+        self._date_nav.step_workday(direction)
 
-    def _nav_button(self, icon: str, direction: int) -> ui.button:
-        """`◀`/`▶`。通常は稼働日へ、Shiftを押しながらクリックすると1日ずつ(全日)移動する。"""
-        button = ui.button(icon=icon).props("flat dense round")
-        button.on("click", lambda e: self._on_nav_click(direction, e), args=["shiftKey"])
-        return button
-
-    def _on_nav_click(self, direction: int, e: GenericEventArguments) -> None:
-        if isinstance(e.args, dict) and e.args.get("shiftKey"):
-            self.shift_view_date(direction)
-        else:
-            self.step_view_workday(direction)
-
-    def _on_view_date_change(self, e: ValueChangeEventArguments[str]) -> None:
-        if not e.value:
-            return
-        self._view_date = date.fromisoformat(e.value)
-        self._weekday_label.set_text(format_weekday(self._view_date))
+    def _on_view_date_change(self, day: date) -> None:
+        self._view_date = day
         # 表示が切り替わると見えなくなる記録が選択されたままにならないよう、選択を解除する
         self._state.select_records(set())
         self._state.select_record(None)
