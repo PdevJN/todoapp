@@ -334,6 +334,7 @@ def build_app_ui(
         holidays,
         lambda: config.interrupt_kinds,
         open_workday_settings=workday_dialog.open,
+        next_workday=lambda day, step: service.next_workday(day, step, holidays),
     )
     category_pick_dialog = CategoryPickDialog(service, refresh_all=refresh_all)
     group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)
@@ -519,6 +520,10 @@ def build_app_ui(
         shift_log_date=log_view.shift_view_date,
         step_view_workday=main_view.step_view_workday,
         step_log_workday=log_view.step_view_workday,
+        # 集計画面の上に稼働日の設定画面が重なっている間は、集計画面の表示日を動かさない
+        is_summary_date_active=lambda: category_summary_dialog.accepts_date_keys() and not workday_dialog.is_open(),
+        shift_summary_date=category_summary_dialog.shift_view_date,
+        step_summary_workday=category_summary_dialog.step_view_workday,
         toggle_done_selected_items=toggle_done_selected_items,
         skip_selected_items=skip_selected_items,
         carry_over_selected_items=carry_over_selected_items,

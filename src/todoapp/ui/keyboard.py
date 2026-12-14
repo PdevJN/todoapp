@@ -46,6 +46,9 @@ class KeyboardController:
         shift_log_date: Callable[[int], None],
         step_view_workday: Callable[[int], None],
         step_log_workday: Callable[[int], None],
+        is_summary_date_active: Callable[[], bool],
+        shift_summary_date: Callable[[int], None],
+        step_summary_workday: Callable[[int], None],
         toggle_done_selected_items: Callable[[], None],
         skip_selected_items: Callable[[], None],
         carry_over_selected_items: Callable[[], None],
@@ -103,6 +106,9 @@ class KeyboardController:
         self._shift_log_date = shift_log_date
         self._step_view_workday = step_view_workday
         self._step_log_workday = step_log_workday
+        self._is_summary_date_active = is_summary_date_active
+        self._shift_summary_date = shift_summary_date
+        self._step_summary_workday = step_summary_workday
         self._toggle_done_selected_items = toggle_done_selected_items
         self._skip_selected_items = skip_selected_items
         self._carry_over_selected_items = carry_over_selected_items
@@ -197,8 +203,14 @@ class KeyboardController:
             direction = 1 if e.key.arrow_right else -1
             plain = not (e.modifiers.shift or e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt)
             # ←/→は未稼働日(土日祝・稼働日の格子でオフにした日)を飛ばし、Shiftを押しながらだと全日を1日ずつ移動する。
-            # 作業ログ表示中は作業ログの表示日、そうでなければメイン画面の表示日を切り替える
-            if self._is_log_open():
+            # 作業ログ表示中は作業ログの表示日、集計画面で日付を持つタブ(カテゴリ別・アイテム別・割り込み別)の
+            # 表示中は集計画面の表示日、そうでなければメイン画面の表示日を切り替える
+            if self._is_summary_date_active():
+                if plain:
+                    self._step_summary_workday(direction)
+                elif e.modifiers.shift:
+                    self._shift_summary_date(direction)
+            elif self._is_log_open():
                 if plain:
                     self._step_log_workday(direction)
                 elif e.modifiers.shift:

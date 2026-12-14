@@ -29,6 +29,7 @@ _PREDICATES = {
     "is_dialog_open",
     "is_non_category_dialog_open",
     "is_log_open",
+    "is_summary_date_active",
     "is_category_list_open",
     "is_group_list_open",
     "is_main_select_all_active",
@@ -261,6 +262,30 @@ def test_arrow_does_not_move_log_date_when_log_is_closed(h: Harness) -> None:
     h.press("ArrowRight")
 
     assert not h.called("step_log_workday")
+
+
+@pytest.mark.parametrize(("key", "delta"), [("ArrowRight", 1), ("ArrowLeft", -1)])
+def test_arrow_steps_summary_date_while_a_dated_summary_tab_is_shown(h: Harness, key: str, delta: int) -> None:
+    h.set_true("is_summary_date_active", "is_dialog_open")
+    h.press(key)
+
+    h.cb["step_summary_workday"].assert_called_once_with(delta)
+    assert not h.called("step_view_workday")
+
+
+def test_shift_arrow_moves_summary_date_every_day(h: Harness) -> None:
+    h.set_true("is_summary_date_active", "is_dialog_open")
+    h.press("ArrowLeft", shift=True)
+
+    h.cb["shift_summary_date"].assert_called_once_with(-1)
+    assert not h.called("step_summary_workday")
+
+
+def test_arrow_does_not_move_summary_date_on_other_tabs(h: Harness) -> None:
+    h.set_true("is_dialog_open")
+    h.press("ArrowRight")
+
+    assert not h.called("step_summary_workday")
 
 
 # --- ←/→(メインパネルの表示日を稼働日へ移動) ------------------------------------------------

@@ -143,11 +143,18 @@ async def test_group_tab_has_no_direct_row_when_nothing_is_directly_in_the_paren
     await hides(app_user, "(このグループに直接入れたもの)")
 
 
+def _set_toggle(user: User, marker: str, value: str) -> None:
+    [toggle] = user.find(marker=marker).elements
+    assert isinstance(toggle, ui.toggle)
+    toggle.set_value(value)
+
+
 async def test_group_tab_toggle_collapses_the_children(app_user: User, app_env: AppEnv) -> None:
     a = Group(name="A社案件", id="a")
     b = Group(name="設計", id="b", parent_id="a")
     app_env.seed(items=[make_item("直接", group_id="a")], groups=[a, b])  # 設計は空(メインパネルのバッジに出ない)
     await _open_group_tab(app_user)
+    _set_toggle(app_user, "summary-group-filter", "all")  # 空の`設計`は既定の`進行中のみ`では隠れる
     await shows(app_user, "設計")
 
     app_user.find(marker="group-summary-toggle-a").click()
@@ -258,7 +265,7 @@ async def test_each_tab_shows_its_scope(app_user: User, app_env: AppEnv) -> None
     expected = {
         "category": f"{day}の実行時間",
         "item": f"{day}の対象・実行したアイテム(累積・見積り・GAPは全期間)",
-        "group": "全期間・現存する全アイテム(完了・終了済みを含む)",
+        "group": "全期間・終わっていないアイテムがあるグループ(合計は完了・終了済みを含む)",
         "difficulty": "全期間・現存する全アイテム(完了・終了済みを含む)",
         "interrupt": f"{day}の割り込み",
     }
