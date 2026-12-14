@@ -119,3 +119,21 @@ async def test_category_edit_dialog_saves_exclude_from_copy(app_user: User, app_
     await hides(app_user, "カテゴリの編集")
 
     assert app_env.todos().categories[0].exclude_from_copy is True
+
+
+async def test_selected_divider_row_is_marked_for_the_dark_theme_outline(app_user: User, app_env: AppEnv) -> None:
+    """ダークの選択色(`bg-blue-50`の!important)が区切りの色を青で上書きしないよう区切りの色を保ち、選択は太い枠で示す。"""
+    from todoapp.ui.main_view import _DIVIDER_CSS
+
+    app_env.seed(items=[make_item("昼食", divider_color="#1a237e"), make_item("通常")])
+    await app_user.open("/")
+    await shows(app_user, "昼食")
+    [label] = app_user.find("昼食").elements
+    row = cast(Any, cast(Any, label.parent_slot).parent)
+    assert "border-primary" not in row.classes
+
+    click_row(app_user, "昼食")
+
+    assert {"todo-divider", "border-primary", "bg-blue-50"} <= set(row.classes)
+    assert "body.body--dark .todo-divider.bg-blue-50 { background-color: rgba(var(--divider-rgb), 0.85) !important; }" in _DIVIDER_CSS
+    assert "body.body--dark .todo-divider.border-primary { outline: 2px solid" in _DIVIDER_CSS

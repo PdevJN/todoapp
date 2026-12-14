@@ -26,6 +26,10 @@ body.body--dark .todo-divider {
     color: var(--divider-text-dark);
     outline: 1px solid rgba(255, 255, 255, 0.35);
 }
+/* ダークの選択色(main.pyの`body.body--dark .bg-blue-50`、!important)が区切りの色を青で上書きしないよう、区切りの色を保つ。
+   選択は背景ではなく、明るい青の太い枠で示す(1pxの枠(primary)は薄い白枠に紛れるため) */
+body.body--dark .todo-divider.bg-blue-50 { background-color: rgba(var(--divider-rgb), 0.85) !important; }
+body.body--dark .todo-divider.border-primary { outline: 2px solid #90caf9; outline-offset: 1px; }
 .todo-divider > .text-gray-400, .todo-divider > .text-gray-500, .todo-divider > .text-gray-600,
 .todo-divider > .text-primary, .todo-divider .q-badge--outline { color: inherit !important; }
 """
