@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 from todoapp.domain.models import REPEATING_SCHEDULES, NthWeekday, ScheduleType, TodoItem, next_due_dates
@@ -132,8 +133,24 @@ def nth_weekday_label(nth_weekday: NthWeekday) -> str:
     return f"{nth}{WEEKDAY_NAMES[nth_weekday.weekday]}曜"
 
 
-def schedule_label(item: TodoItem) -> str:
-    """スケジュールのバッジ・列の文言。間隔1・日付指定は従来どおり(毎日・週次・月次)。"""
+WORKDAYS_ONLY_NOTE = "稼働日だけ表示(土日祝・休みの日は出さない)"
+
+
+def _is_workdays_only(item: TodoItem) -> bool:
+    return item.workdays_only and item.schedule_type in REPEATING_SCHEDULES
+
+
+def schedule_label(item: TodoItem, *, mark_workdays: bool = True) -> str:
+    """スケジュールのバッジ・列の文言。間隔1・日付指定は従来どおり(毎日・週次・月次)。
+
+    稼働日だけ表示は`・稼働日`を付ける。メインパネルは表示を短く保つため`mark_workdays=False`で付けず、
+    `schedule_tip()`のチップで示す。
+    """
+    label = _recurrence_label(item)
+    return f"{label}・稼働日" if mark_workdays and _is_workdays_only(item) else label
+
+
+def _recurrence_label(item: TodoItem) -> str:
     base = SCHEDULE_LABELS[item.schedule_type.value]
     interval = item.interval
     if item.schedule_type is ScheduleType.DAILY and interval > 1:
@@ -156,11 +173,29 @@ def format_next_dates(days: list[date]) -> str:
     return f"次の対象日: {text}" if days else "次の対象日: なし"
 
 
-def next_due_text(item: TodoItem, today: date) -> str | None:
-    """スケジュールのバッジのマウスオーバー用。繰り返し以外と、間隔1の毎日(常に対象)は出さない。"""
-    if item.schedule_type not in REPEATING_SCHEDULES or (item.schedule_type is ScheduleType.DAILY and item.interval < 2):
+def next_due_text(
+    item: TodoItem, today: date, is_workday: Callable[[date], bool] | None = None
+) -> str | None:
+    """スケジュールのバッジのマウスオーバー用。繰り返し以外と、間隔1の毎日(常に対象)は出さない。
+
+    稼働日だけ表示の間隔1の毎日は、毎日ではなくなるため出す(休日は`is_workday`で飛ばす)。
+    """
+    if item.schedule_type not in REPEATING_SCHEDULES:
         return None
-    return format_next_dates(next_due_dates(item, today, 3))
+    if item.schedule_type is ScheduleType.DAILY and item.interval < 2 and not item.workdays_only:
+        return None
+    return format_next_dates(next_due_dates(item, today, 3, is_workday))
+
+
+def schedule_tip(
+    item: TodoItem, today: date, is_workday: Callable[[date], bool] | None = None
+) -> str | None:
+    """メインパネルのスケジュールのバッジのチップ。稼働日だけ表示の説明と、次の対象日を1行ずつ。無ければ`None`。"""
+    lines = [WORKDAYS_ONLY_NOTE] if _is_workdays_only(item) else []
+    next_due = next_due_text(item, today, is_workday)
+    if next_due is not None:
+        lines.append(next_due)
+    return "\n".join(lines) or None
 
 
 def carried_badge_text(item: TodoItem) -> str | None:

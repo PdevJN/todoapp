@@ -298,7 +298,7 @@ class ListView:
                     "needs_estimate": needs_estimate(item, today),
                     "carried": carried_badge_text(item) or "",
                     "schedule": schedule_label(item),
-                    "schedule_tip": next_due_text(item, today) or "",
+                    "schedule_tip": next_due_text(item, today, self._service.is_workday) or "",
                     "anchor": "-" if is_undecided else item.anchor_date.strftime("%m/%d"),
                     "end": end_date_text(item),
                     "end_editable": item.schedule_type in REPEATING_SCHEDULES,

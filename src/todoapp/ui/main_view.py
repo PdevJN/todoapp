@@ -13,7 +13,7 @@ from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
 from todoapp.ui.app_state import AppState
-from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_projected_end, format_weekday, format_work_balance, next_due_text, schedule_label
+from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_projected_end, format_weekday, format_work_balance, schedule_label, schedule_tip
 from todoapp.ui.item_links import build_link_entries, render_link_button
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
@@ -428,15 +428,17 @@ class MainView:
         with self.list_container:
             today = date.today()
             view_date = self._state.view_date
-            # 実行中のアイテムは、完了状態による絞り込みに関わらず(元の並びの位置で)表示する
+            # 実行中のアイテムは、絞り込み(完了状態・対象日。稼働日だけ表示の休日や0:00を越えた後を含む)に
+            # 関わらず元の並びの位置で表示する。行が消えると止められないため
             running = self._service.running_record()
+            running_item_id = running.item_id if running is not None else None
             self._group_summaries = {s.group.id: s for s in self._service.group_summaries()}  # 1回の描画で1度だけ計算する
-            items = [
-                item
-                for item in self._service.items_due_today(view_date)
-                if matches_done_filter(item, view_date, self._state.done_filter)
-                or (running is not None and running.item_id == item.id)
-            ]
+            due = self._service.items_due_today(view_date)
+            shown_ids = {item.id for item in due if matches_done_filter(item, view_date, self._state.done_filter)}
+            # 対象日でない実行中のアイテムは、今日の表示のときだけ足す(過去・未来の日の閲覧には出さない)
+            if running_item_id is not None and (view_date == today or any(i.id == running_item_id for i in due)):
+                shown_ids.add(running_item_id)
+            items = [item for item in self._service.items if item.id in shown_ids]
             self._rendered_item_ids = [item.id for item in items]
             if not items:
                 ui.label("").classes("text-gray-400 italic h-8")
@@ -550,10 +552,11 @@ class MainView:
             carried_text = carried_badge_text(item)
             if carried_text is not None:
                 ui.badge(carried_text).props("outline color=orange")
-            with ui.badge(schedule_label(item)).props("outline"):
-                next_due = next_due_text(item, today)
-                if next_due is not None:
-                    ui.tooltip(next_due)
+            # 稼働日だけ表示はバッジに付けず(表示が長くなるため)、チップで次の対象日と一緒に示す
+            with ui.badge(schedule_label(item, mark_workdays=False)).props("outline"):
+                tip = schedule_tip(item, today, self._service.is_workday)
+                if tip is not None:
+                    ui.tooltip(tip).style("white-space: pre-line")
             if is_running:
                 assert running is not None
                 label = ui.label(format_duration(running.elapsed_seconds(datetime.now())))

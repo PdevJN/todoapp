@@ -194,6 +194,7 @@ class TodoService:
         self._history = UndoHistory()
         self._recent_group_ids: list[str] = []  # 最近割り当てたグループ(メモリのみ)
         self._undo_depth = 0
+        self._holidays: Mapping[date, str] = {}  # 稼働日の判定に使う祝日データ。未設定の間は土日だけを除く
 
     @property
     def items(self) -> list[TodoItem]:
@@ -589,10 +590,11 @@ class TodoService:
         self._save()
 
     def items_due_today(self, today: date, done_filter: DoneFilter = DoneFilter.ALL) -> list[TodoItem]:
+        workday = self.is_workday(today)
         return [
             item
             for item in self._data.items
-            if is_due_today(item, today) and matches_done_filter(item, today, done_filter)
+            if is_due_today(item, today, workday) and matches_done_filter(item, today, done_filter)
         ]
 
     def item_name_candidates(self) -> list[str]:
@@ -789,6 +791,14 @@ class TodoService:
             actuals=actuals,
         )
 
+    def set_holidays(self, holidays: Mapping[date, str]) -> None:
+        """稼働日の判定に使う祝日データを持たせる。画面を開くときと、祝日の手動更新の後に渡す。"""
+        self._holidays = holidays
+
+    def is_workday(self, day: date) -> bool:
+        """稼働日か(格子の上書き・祝日を含む)。祝日データが無ければ土日だけを除く。"""
+        return is_workday(day, self._data.workday_overrides, self._holidays)
+
     def next_workday(self, start: date, step: int, holidays: Mapping[date, str]) -> date | None:
         """`start`の前後で最も近い稼働日(土日祝・稼働日の格子でオフにした日を飛ばす)。"""
         return next_workday(start, step, self._data.workday_overrides, holidays)
@@ -973,6 +983,13 @@ class TodoService:
         item = self._find_item(item_id)
         item.interval = interval if item.schedule_type in REPEATING_SCHEDULES else 1
         item.nth_weekday = nth_weekday if item.schedule_type is ScheduleType.MONTHLY else None
+        self._save()
+
+    @undoable("稼働日だけ表示の設定")
+    def set_item_workdays_only(self, item_id: str, workdays_only: bool) -> None:
+        """稼働日だけ表示するかを設定する。繰り返し以外のアイテムは持たない(Falseにする)。"""
+        item = self._find_item(item_id)
+        item.workdays_only = workdays_only and item.schedule_type in REPEATING_SCHEDULES
         self._save()
 
     @undoable("カテゴリの設定")

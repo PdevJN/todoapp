@@ -113,6 +113,9 @@ class EditDialog(DialogMixin):
             self._end_date_input = (
                 ui.input(label="終了日(空欄は期限なし)").props("type=date clearable").classes("w-full").mark("edit-end-date")
             )
+            # 稼働日でない日(土日祝・格子でオフにした日)は出さない。繰り返しのときだけ出し、当日・未定では隠す
+            self._workdays_only_switch = ui.switch("稼働日だけ表示").mark("edit-workdays-only")
+            self._workdays_only_switch.on_value_change(self._update_next_dates)
             # 区切り(昼食・移動など作業ではない動き)。オンにすると背景色を選べ、見積り・難易度は持たない
             self._divider_switch = ui.switch("区切り(背景色で目立たせる)").mark("edit-divider")
             self._divider_switch.on_value_change(self._update_divider_visibility)
@@ -214,6 +217,7 @@ class EditDialog(DialogMixin):
         self._set_group_options(item.group_id)
         self._difficulty_select.value = item.difficulty.value if item.difficulty is not None else None
         self._interval_input.value = item.interval
+        self._workdays_only_switch.value = item.workdays_only
         self._month_mode_select.value = "nth" if item.nth_weekday is not None else "day"
         if item.nth_weekday is not None:
             self._nth_select.value = item.nth_weekday.nth
@@ -279,6 +283,7 @@ class EditDialog(DialogMixin):
         self._anchor_input.set_visibility(self._uses_anchor(schedule, self._interval_value()))
         self._anchor_input.props(f'label="{"基準日(この日以降の対象月から)" if nth_mode else "基準日"}"')
         self._end_date_input.set_visibility(repeating)
+        self._workdays_only_switch.set_visibility(repeating)
         self._interval_input.set_visibility(repeating)
         self._interval_input.props(f'label="間隔({_INTERVAL_UNITS.get(schedule, "")})"')
         self._month_mode_select.set_visibility(schedule is ScheduleType.MONTHLY)
@@ -286,14 +291,22 @@ class EditDialog(DialogMixin):
         self._update_next_dates()
 
     def _update_next_dates(self) -> None:
-        """入力中の繰り返し設定で、次の対象日(直近3件)を表示する。毎日・間隔1や当日・未定では出さない。"""
+        """入力中の繰り返し設定で、次の対象日(直近3件)を表示する。毎日・間隔1(稼働日だけ表示でない)や当日・未定では出さない。"""
         schedule = ScheduleType(self._schedule_select.value)
         interval = self._interval_value()
-        if schedule not in REPEATING_SCHEDULES or (schedule is ScheduleType.DAILY and interval < 2):
+        workdays_only = bool(self._workdays_only_switch.value)
+        if schedule not in REPEATING_SCHEDULES or (
+            schedule is ScheduleType.DAILY and interval < 2 and not workdays_only
+        ):
             self._next_dates_label.set_visibility(False)
             return
         try:
-            anchor = date.fromisoformat(self._anchor_input.value)
+            # 間隔1の毎日は基準日を使わないため、基準日の欄が空・不正でも今日で代える
+            anchor = (
+                date.fromisoformat(self._anchor_input.value)
+                if self._uses_anchor(schedule, interval)
+                else date.today()
+            )
             end_date = date.fromisoformat(self._end_date_input.value) if self._end_date_input.value else None
         except ValueError:
             self._next_dates_label.set_visibility(False)
@@ -310,8 +323,11 @@ class EditDialog(DialogMixin):
             interval=interval,
             nth_weekday=nth_weekday,
             end_date=end_date,
+            workdays_only=workdays_only,
         )
-        self._next_dates_label.set_text(format_next_dates(next_due_dates(preview, date.today(), 3)))
+        self._next_dates_label.set_text(
+            format_next_dates(next_due_dates(preview, date.today(), 3, self._service.is_workday))
+        )
         self._next_dates_label.set_visibility(True)
 
     def _save(self) -> None:
@@ -382,6 +398,7 @@ class EditDialog(DialogMixin):
                 ),
             )
             self._service.set_item_recurrence(self._item_id, interval, nth_weekday)
+            self._service.set_item_workdays_only(self._item_id, bool(self._workdays_only_switch.value))
             self._service.set_item_end_date(self._item_id, end_date)
             self._service.set_item_category(self._item_id, self._category_select.value)
             self._service.set_items_group([self._item_id], group_id)
