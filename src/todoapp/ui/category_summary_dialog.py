@@ -19,13 +19,16 @@ from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
     DONE_TEXT_CLASSES,
     format_duration,
-    format_estimate_cell,
     format_gap,
-    format_group_remaining,
+    format_group_remaining_value,
+    format_hhmm,
+    format_signed_hhmm,
     format_weekday,
+    group_remaining_notes,
     group_remaining_tip,
     gap_background,
 )
+from todoapp.ui.shift_seconds import time_pair
 from todoapp.ui.work_summary_panel import WorkSummaryPanel
 
 UNCATEGORIZED_COLOR = "#9e9e9e"
@@ -45,7 +48,8 @@ _CATEGORY_TOOLTIP_FORMATTER = (
 # アイテム別は、Python側で整形済みの文字列(系列データのtooltip)に、|GAP|全体に対する割合を添える
 _GAP_TOOLTIP_FORMATTER = "p => `${p.data.tooltip} (${p.percent}%)`"
 _ITEM_ROW_CLASSES = "w-full items-center border-b py-1 px-1 no-wrap gap-1"
-_ITEM_NUMBER_CLASSES = "w-20 text-right font-mono px-1"
+# 数値の列は全タブで同じ幅にする(`Shift`で秒まで出しても`+100:00:00`が収まる幅)
+_ITEM_NUMBER_CLASSES = "w-24 text-right font-mono px-1"
 _ALL_TIME_SCOPE = "全期間・現存する全アイテム(完了・終了済みを含む)"
 
 
@@ -85,8 +89,8 @@ def gap_pie_data(rows: list[ItemGapRow]) -> list[dict[str, Any]]:
                 "value": abs(row.gap_seconds),
                 "itemStyle": {"color": color},
                 "tooltip": (
-                    f"{row.name}  GAP {format_gap(row.gap_seconds)}"
-                    f" (見積り {format_duration(row.estimate_seconds)} / 累積 {format_duration(row.cumulative_seconds)})"
+                    f"{row.name}  GAP {format_signed_hhmm(row.gap_seconds)}"
+                    f" (見積り {format_hhmm(row.estimate_seconds)} / 累積 {format_hhmm(row.cumulative_seconds)})"
                 ),
             }
         )
@@ -132,7 +136,10 @@ def difficulty_pie_data(summaries: list[DifficultySummary]) -> list[dict[str, An
                 "name": name,
                 "value": s.cumulative_seconds,
                 "itemStyle": {"color": color},
-                "tooltip": f"{name}  累積 {format_duration(s.cumulative_seconds)}・{s.item_count}件 / GAP {format_gap(s.gap_seconds)}",
+                "tooltip": (
+                    f"{name}  累積 {format_hhmm(s.cumulative_seconds)}・{s.item_count}件"
+                    f" / GAP {format_signed_hhmm(s.gap_seconds) if s.gap_seconds is not None else '-'}"
+                ),
             }
         )
     return data
@@ -161,8 +168,10 @@ class CategorySummaryDialog(DialogMixin):
         )
 
     def build(self) -> None:
-        # アイテム別タブは列が多いため、他のダイアログ(最大w-[36rem])と同程度の幅に広げる
-        with ui.dialog() as self.dialog, ui.card().classes("w-[36rem] gap-2"):
+        # 列が多いため広げる。Quasarのダイアログは既定で最大560pxのため、max-widthも明示してウィンドウ幅に収める
+        with ui.dialog() as self.dialog, ui.card().classes("gap-2").style(
+            "width: 44rem; max-width: calc(100vw - 2rem)"
+        ).mark("summary-card"):
             with ui.row().classes("w-full items-center justify-between"):
                 ui.label("集計画面").classes("text-lg font-bold")
                 # 円グラフの表示中は、選択中と分かるようボタンの色を変える(テーマ選択と同じ考え方)
@@ -260,16 +269,31 @@ class CategorySummaryDialog(DialogMixin):
             ]
             if not rows:
                 ui.label("本日の記録はまだありません").classes("text-gray-400 italic")
+            else:
+                with ui.row().classes("w-full justify-between px-1 text-xs text-gray-500 font-bold"):
+                    ui.label("カテゴリ")
+                    ui.label("本日")
             for category_id, category, seconds in rows:
                 self._render_category_row(category_id, category, seconds)
+            if rows:
+                with ui.row().classes("w-full justify-between items-center py-1 px-1 font-bold"):
+                    ui.label("合計")
+                    _duration_cell(sum(seconds for _, _, seconds in rows), "font-mono text-right")
 
         kind_totals = self._service.kind_today_totals(today)
         self.kind_container.clear()
         with self.kind_container:
             if not kind_totals:
                 ui.label("-").classes("text-gray-400")
+            else:
+                with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
+                    ui.label("種別").classes("col")
+                    ui.label("本日").classes(_ITEM_NUMBER_CLASSES)
             for kind in sorted(kind_totals):
-                ui.label(f"{kind}: {format_duration(kind_totals[kind])}").classes("font-mono text-right w-full")
+                with ui.row().classes(_ITEM_ROW_CLASSES):
+                    with ui.label(kind).classes("col ellipsis"):
+                        ui.tooltip(kind)
+                    _duration_cell(kind_totals[kind])
 
     def _refresh_scope_labels(self, today: date) -> None:
         day = _day_text(today)
@@ -298,6 +322,12 @@ class CategorySummaryDialog(DialogMixin):
             self._render_item_header()
             for row in rows:
                 self._render_item_row(row)
+            with ui.row().classes(f"{_ITEM_ROW_CLASSES} font-bold"):
+                ui.label("合計").classes("col")
+                ui.label("").classes("w-12")
+                _duration_cell(sum(row.today_seconds for row in rows))
+                for _ in range(3):  # 累積・見積り・GAPは全期間の値で、本日の合計とは足し合わせない
+                    ui.label("").classes(_ITEM_NUMBER_CLASSES)
 
     def _refresh_groups(self, summaries: list[GroupSummary]) -> None:
         self._update_pie(self.group_pie_chart, self.group_pie_empty_label, group_pie_data(summaries))
@@ -310,7 +340,7 @@ class CategorySummaryDialog(DialogMixin):
                 ui.label("グループ").classes("col")
                 for label in ("件数", "見積り合計", "累積合計"):
                     ui.label(label).classes(_ITEM_NUMBER_CLASSES)
-                ui.label("残り").classes("w-36 text-right font-mono px-1")
+                ui.label("残り").classes(_ITEM_NUMBER_CLASSES)
             parent_of = {s.group.id: s.parent_id for s in summaries}
             has_children = {s.parent_id for s in summaries if s.parent_id is not None}
             for summary in summaries:
@@ -339,11 +369,11 @@ class CategorySummaryDialog(DialogMixin):
                         "col font-medium ellipsis" + (" text-gray-500" if kind == "" else "")
                     )
                     ui.label(str(count)).classes(_ITEM_NUMBER_CLASSES)
-                    ui.label(format_duration(seconds)).classes(_ITEM_NUMBER_CLASSES)
+                    _duration_cell(seconds)
             with ui.row().classes(f"{_ITEM_ROW_CLASSES} font-bold"):
                 ui.label("割り込み合計").classes("col")
                 ui.label(str(sum(count for _, count, _ in totals.rows))).classes(_ITEM_NUMBER_CLASSES)
-                ui.label(format_duration(sum(seconds for _, _, seconds in totals.rows))).classes(_ITEM_NUMBER_CLASSES)
+                _duration_cell(sum(seconds for _, _, seconds in totals.rows))
 
     def _refresh_difficulties(self, summaries: list[DifficultySummary]) -> None:
         self._update_pie(self.difficulty_pie_chart, self.difficulty_pie_empty_label, difficulty_pie_data(summaries))
@@ -353,7 +383,7 @@ class CategorySummaryDialog(DialogMixin):
                 ui.label("難易度").classes("col")
                 for label in ("件数", "見積り合計", "累積合計"):
                     ui.label(label).classes(_ITEM_NUMBER_CLASSES)
-                with ui.label("GAP").classes("w-36 text-right font-mono px-1"):
+                with ui.label("GAP").classes(_ITEM_NUMBER_CLASSES):
                     ui.tooltip("見積りがあるアイテムだけの 累積 − 見積り の和(見積り未設定は含めない)")
             for summary in summaries:
                 self._render_difficulty_row(summary)
@@ -366,12 +396,10 @@ class CategorySummaryDialog(DialogMixin):
                 else:
                     ui.label(DIFFICULTY_UNSET_LABEL).classes("text-gray-500")
             ui.label(str(summary.item_count)).classes(_ITEM_NUMBER_CLASSES)
-            ui.label(_format_optional(summary.estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            ui.label(format_duration(summary.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            gap_text = format_gap(summary.gap_seconds)
-            if summary.gap_seconds is not None:
-                gap_text += f" ({summary.estimated_count}件)"
-            gap_label = ui.label(gap_text).classes("w-36 text-right font-mono px-1 rounded")
+            _duration_cell(summary.estimate_seconds)
+            _duration_cell(summary.cumulative_seconds)
+            # 件数はセルの幅に収まらないため、ツールチップで示す
+            gap_label = _gap_cell(summary.gap_seconds)
             if summary.gap_seconds is not None:
                 with gap_label:
                     ui.tooltip(f"見積りがあるアイテム {summary.estimated_count}件の 累積 − 見積り")
@@ -394,7 +422,6 @@ class CategorySummaryDialog(DialogMixin):
         self._refresh_groups(self._service.group_summaries())
 
     def _render_group_row(self, summary: GroupSummary, has_children: bool, direct: bool = False) -> None:
-        remaining_text, _ = format_group_remaining(summary)
         depth = summary.depth + (1 if direct else 0)
         with ui.row().classes(_ITEM_ROW_CLASSES):
             with ui.row().classes("col items-center no-wrap gap-0").style(f"padding-left: {(depth - 1) * 1.25}rem"):
@@ -411,13 +438,18 @@ class CategorySummaryDialog(DialogMixin):
                 with ui.label(name).classes(classes):
                     ui.tooltip(name)
             ui.label(str(summary.item_count)).classes(_ITEM_NUMBER_CLASSES)
-            ui.label(_format_optional(summary.estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            ui.label(format_duration(summary.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            remaining_label = ui.label(remaining_text).classes("w-36 text-right font-mono px-1 rounded")
+            _duration_cell(summary.estimate_seconds)
+            _duration_cell(summary.cumulative_seconds)
+            remaining_label = _time_cell(
+                format_group_remaining_value(summary, seconds=False),
+                format_group_remaining_value(summary, seconds=True),
+                _ITEM_NUMBER_CLASSES + " rounded",
+            )
+            # `(超過 1件・見積りなし 2件)`はセルの幅に収まらないため、説明と一緒にツールチップで示す
             tip = group_remaining_tip(summary)
             if tip is not None:
                 with remaining_label:
-                    ui.tooltip(tip)
+                    ui.tooltip("\n".join([*group_remaining_notes(summary), tip])).style("white-space: pre-line")
             # `アイテム別`のGAPと同じ赤(超過)/青(余り)の濃淡。GAP = 累積合計 − 見積り合計 = −残り
             remaining = summary.remaining_seconds
             background = gap_background(-remaining if remaining is not None else None, summary.estimate_seconds)
@@ -441,10 +473,17 @@ class CategorySummaryDialog(DialogMixin):
                 ui.tooltip(row.name)
             difficulty_text = DIFFICULTY_LABELS[row.difficulty] if row.difficulty is not None else "-"
             ui.label(difficulty_text).classes("w-12 text-center")
-            ui.label(format_duration(row.today_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            ui.label(_format_optional(row.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            ui.label(format_estimate_cell(row.estimate_seconds, row.today_estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
-            gap_label = ui.label(format_gap(row.gap_seconds)).classes(_ITEM_NUMBER_CLASSES + " rounded")
+            _duration_cell(row.today_seconds)
+            _duration_cell(row.cumulative_seconds)
+            estimate_cell = _duration_cell(row.estimate_seconds)
+            if row.today_estimate_seconds is not None:
+                # 本日の見積りは、括弧書きでは列に収まらないため2段目に小さく出す
+                with estimate_cell, ui.element("div").classes("text-xs text-gray-500"):
+                    time_pair(
+                        f"本日 {format_hhmm(row.today_estimate_seconds)}",
+                        f"本日 {format_duration(row.today_estimate_seconds)}",
+                    )
+            gap_label = _gap_cell(row.gap_seconds)
             background = gap_background(row.gap_seconds, row.estimate_seconds)
             if background is not None:
                 gap_label.style(f"background: {background}")
@@ -494,11 +533,27 @@ class CategorySummaryDialog(DialogMixin):
                 ui.label(name).classes("font-medium")
                 if category is not None and category.prj_code:
                     ui.badge(category.prj_code).props("outline")
-            ui.label(format_duration(seconds)).classes("text-gray-500 font-mono")
+            _duration_cell(seconds, "text-gray-500 font-mono text-right")
 
 
-def _format_optional(seconds: float | None) -> str:
-    return format_duration(seconds) if seconds is not None else "-"
+def _time_cell(short: str, full: str, classes: str = _ITEM_NUMBER_CLASSES) -> ui.element:
+    """時分で表示し、`Shift`を押している間だけ秒まで表示するセル(`ui/shift_seconds.py`)。"""
+    cell = ui.element("div").classes(classes)
+    with cell:
+        time_pair(short, full)
+    return cell
+
+
+def _duration_cell(seconds: float | None, classes: str = _ITEM_NUMBER_CLASSES) -> ui.element:
+    if seconds is None:
+        return _time_cell("-", "-", classes)
+    return _time_cell(format_hhmm(seconds), format_duration(seconds), classes)
+
+
+def _gap_cell(gap_seconds: float | None) -> ui.element:
+    if gap_seconds is None:
+        return _time_cell("-", "-", _ITEM_NUMBER_CLASSES + " rounded")
+    return _time_cell(format_signed_hhmm(gap_seconds), format_gap(gap_seconds), _ITEM_NUMBER_CLASSES + " rounded")
 
 
 def _pie_options(tooltip_formatter: str) -> dict[str, Any]:

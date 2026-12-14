@@ -24,22 +24,7 @@ _MODE_CATEGORY = "category"
 _MODE_LABELS = {_MODE_ORDER: "実行順", _MODE_CATEGORY: "カテゴリ別"}
 
 # `実行順`の時刻・経過時間は、通常は時分(HH:MM)で表示して幅を空け、`Shift`を押している間だけ
-# 秒まで(HH:MM:SS)表示する。両方の表記を行に持たせ、`body`の`log-shift`クラスで切り替える
-# (サーバー往復なしでクライアント側だけで切り替わる)。ウィンドウが非アクティブになったら解除する
-_LOG_TIME_CSS = """
-.log-time-short { display: inline; }
-.log-time-full { display: none; }
-body.log-shift .log-time-full { display: inline; }
-body.log-shift .log-time-short { display: none; }
-"""
-_LOG_SHIFT_SCRIPT = (
-    "<script>(() => {"
-    "const set = (on) => document.body.classList.toggle('log-shift', on);"
-    "document.addEventListener('keydown', (e) => { if (e.key === 'Shift') set(true); });"
-    "document.addEventListener('keyup', (e) => { if (e.key === 'Shift') set(false); });"
-    "window.addEventListener('blur', () => set(false));"
-    "})();</script>"
-)
+# 秒まで(HH:MM:SS)表示する(`ui/shift_seconds.py`。CSS・スクリプトは`main.py`で画面ごとに1回入れる)
 
 # (カテゴリ(Noneは未定), 本日の合計秒数, [(タスク名, 本日の実行秒数)])
 _CategoryRow = tuple[Category | None, float, list[tuple[str, float, bool]]]
@@ -67,8 +52,6 @@ class LogView(DialogMixin):
         self._category_time_labels: list[tuple[ui.label, list[ui.label]]] = []
 
     def build(self) -> None:
-        ui.add_css(_LOG_TIME_CSS)
-        ui.add_body_html(_LOG_SHIFT_SCRIPT)
         with ui.dialog() as self.dialog, ui.card().classes("gap-2") as self._card:
             with ui.row().classes("w-full items-center justify-between"):
                 ui.label("作業ログ").classes("text-lg font-bold")
@@ -310,9 +293,9 @@ class LogView(DialogMixin):
                 short_elapsed = format_hhmm(record.elapsed_seconds(record.end_time or datetime.now()))
                 with ui.element("span").classes("text-gray-500 font-mono whitespace-nowrap"):
                     ui.label(f"{record.start_time.strftime('%H:%M')} - {short_end} ({short_elapsed})").classes(
-                        "log-time-short"
+                        "time-short"
                     )
-                    ui.label(f"{start} - {end} ({elapsed})").classes("log-time-full")
+                    ui.label(f"{start} - {end} ({elapsed})").classes("time-full")
                     ui.tooltip(f"{start} - {end} ({elapsed})")
                 # 実行中の記録は終了時刻が未確定のためカレンダーでは編集できない。
                 # 行クリック(選択)を発火させないよう、クリックの伝播を止める

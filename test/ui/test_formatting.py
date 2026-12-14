@@ -9,7 +9,6 @@ from todoapp.ui.formatting import (
     estimate_to_hours_minutes,
     format_duration,
     format_estimate,
-    format_estimate_cell,
     format_gap,
     format_group_remaining,
     group_remaining_tip,
@@ -130,13 +129,6 @@ def test_gap_background_gets_darker_as_ratio_grows_and_caps_at_full_ratio() -> N
     assert gap_background(3600, 3600) == "rgba(229, 57, 53, 0.6)"
     assert gap_background(7200, 3600) == "rgba(229, 57, 53, 0.6)"
     assert gap_background(-7200, 3600) == "rgba(30, 136, 229, 0.6)"
-
-
-def test_format_estimate_cell_shows_today_estimate_in_parentheses() -> None:
-    assert format_estimate_cell(None, None) == "-"
-    assert format_estimate_cell(10800, None) == "03:00:00"
-    assert format_estimate_cell(10800, 5400) == "03:00:00 (01:30:00)"
-    assert format_estimate_cell(None, 5400) == "- (01:30:00)"
 
 
 def test_format_work_balance_shows_remaining_or_overrun() -> None:
