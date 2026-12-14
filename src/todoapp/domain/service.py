@@ -224,6 +224,11 @@ class TodoService:
     def workday_overrides(self) -> dict[date, bool]:
         return self._data.workday_overrides
 
+    @property
+    def workweek(self) -> frozenset[int]:
+        """稼働する曜日の既定(date.weekday()の番号)。"""
+        return self._data.workweek
+
     def _save(self) -> None:
         self._repository.save(self._data)
 
@@ -789,6 +794,7 @@ class TodoService:
             holidays=holidays,
             estimates=estimates,
             actuals=actuals,
+            workweek=self._data.workweek,
         )
 
     def set_holidays(self, holidays: Mapping[date, str]) -> None:
@@ -796,22 +802,54 @@ class TodoService:
         self._holidays = holidays
 
     def is_workday(self, day: date) -> bool:
-        """稼働日か(格子の上書き・祝日を含む)。祝日データが無ければ土日だけを除く。"""
-        return is_workday(day, self._data.workday_overrides, self._holidays)
+        """稼働日か(上書き・祝日・曜日の既定)。祝日データが無ければ曜日の既定だけで判定する。"""
+        return is_workday(day, self._data.workday_overrides, self._holidays, self._data.workweek)
 
     def next_workday(self, start: date, step: int, holidays: Mapping[date, str]) -> date | None:
         """`start`の前後で最も近い稼働日(土日祝・稼働日の格子でオフにした日を飛ばす)。"""
-        return next_workday(start, step, self._data.workday_overrides, holidays)
+        return next_workday(start, step, self._data.workday_overrides, holidays, self._data.workweek)
 
-    def set_workday(self, day: date, workday: bool, holidays: Mapping[date, str]) -> None:
-        """日ごとの稼働日の指定を保存する。既定(平日かつ祝日でない)と同じ値なら上書きを削除する。
+    def _default_workday(self, day: date) -> bool:
+        """上書きが無い場合の稼働日の判定(曜日の既定・祝日)。"""
+        return is_workday(day, {}, self._holidays, self._data.workweek)
 
-        Undoの対象外(編集系ではなく、カレンダーでの頻繁な切り替えのため)なので`@undoable`は付けない。
-        """
-        if workday == is_workday(day, {}, holidays):
+    def _apply_workday(self, day: date, workday: bool) -> None:
+        """日ごとの稼働日の指定。既定と同じ値なら上書きを削除する(保存はしない)。"""
+        if workday == self._default_workday(day):
             self._data.workday_overrides.pop(day, None)
         else:
             self._data.workday_overrides[day] = workday
+
+    def set_workday(self, day: date, workday: bool) -> None:
+        """日ごとの稼働日の指定を保存する。既定と同じ値なら上書きを削除する。
+
+        Undoの対象外(編集系ではなく、カレンダーでの頻繁な切り替えのため)なので`@undoable`は付けない。
+        """
+        self._apply_workday(day, workday)
+        self._save()
+
+    def reset_workday(self, day: date) -> None:
+        """日ごとの上書きを消して既定(曜日の既定・祝日)に戻す。
+
+        上書きの値の反対を指定すると、後から祝日が増えて既定と同じになった上書きを、既定の反対へ変えてしまうため、消すだけにする。
+        """
+        self._data.workday_overrides.pop(day, None)
+        self._save()
+
+    def set_workday_range(self, start: date, end: date, workday: bool) -> None:
+        """期間の各日をまとめて稼働日/休みにする(期間の検証は画面側で`validate_period()`を通す)。"""
+        for offset in range((end - start).days + 1):
+            self._apply_workday(start + timedelta(days=offset), workday)
+        self._save()
+
+    def set_workweek(self, workweek: frozenset[int]) -> None:
+        """稼働する曜日の既定を保存する。新しい既定と同じ値になった上書きは削除する。"""
+        if not workweek:
+            raise ValueError("稼働する曜日を1つ以上残してください")
+        self._data.workweek = frozenset(workweek)
+        self._data.workday_overrides = {
+            day: workday for day, workday in self._data.workday_overrides.items() if workday != self._default_workday(day)
+        }
         self._save()
 
     def is_over_estimate(self, item_id: str) -> bool:

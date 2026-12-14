@@ -698,3 +698,17 @@ def test_i_is_ignored_while_viewing_another_day(h: Harness) -> None:
     h.press("i")
 
     assert not h.called("toggle_interrupt")
+
+
+def test_w_opens_workday_settings_on_main_screen(h: Harness) -> None:
+    h.press("w")
+    assert h.called("open_workday_settings")
+
+
+def test_w_is_ignored_on_list_screen_or_with_dialog_open(h: Harness) -> None:
+    h.state.screen = Screen.LIST
+    h.press("w")
+    h.state.screen = Screen.MAIN
+    h.set_true("is_dialog_open")
+    h.press("w")
+    assert not h.called("open_workday_settings")

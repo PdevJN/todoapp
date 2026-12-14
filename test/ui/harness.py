@@ -12,6 +12,7 @@ from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
 from todoapp.domain.models import AppData, Category, DailyEstimate, ExecutionRecord, Group, ScheduleType, TodoItem
+from todoapp.domain.work_summary import DEFAULT_WORKWEEK
 from todoapp.repository.json_repository import JsonTodoRepository
 
 _KEY_CODES = {"Escape": "Escape", "Enter": "Enter", "Delete": "Delete", "Backspace": "Backspace"} | {
@@ -37,6 +38,7 @@ class AppEnv:
         groups: list[Group] | None = None,
         estimate_history: list[DailyEstimate] | None = None,
         workday_overrides: dict[date, bool] | None = None,
+        workweek: frozenset[int] | None = None,
     ) -> None:
         self.todos_repository.save(
             AppData(
@@ -46,6 +48,7 @@ class AppEnv:
                 groups=groups or [],
                 estimate_history=estimate_history or [],
                 workday_overrides=workday_overrides or {},
+                workweek=workweek or DEFAULT_WORKWEEK,
             )
         )
 

@@ -10,6 +10,7 @@ from nicegui.testing import User
 
 from test.ui.harness import (
     AppEnv,
+    hides,
     is_displayed,
     make_item,
     make_record,
@@ -179,20 +180,21 @@ async def test_month_mode_has_no_monthly_breakdown(app_user: User, app_env: AppE
     assert not _marked(app_user, "work-month-total")
 
 
-async def test_clicking_a_day_toggles_workday_and_saves_override(app_user: User, app_env: AppEnv) -> None:
+async def test_workday_settings_button_opens_the_dialog_and_closing_refreshes_the_count(
+    app_user: User, app_env: AppEnv
+) -> None:
     saturday = MON + timedelta(days=5)
     await _open_period(app_user, MON, MON + timedelta(days=6))
     await shows(app_user, "5日")
+    assert not _marked(app_user, f"work-day-{saturday.isoformat()}")  # 格子はボタンに置き換えた
 
-    app_user.find(marker=f"work-day-{saturday.isoformat()}").click()
+    app_user.find(marker="open-workday-settings").click()
+    await shows(app_user, "稼働日の設定")
+    app_user.find(marker="workweek-5").click()  # 土曜を稼働する曜日に
+    app_user.find(marker="workday-close").click()  # 集計画面の`閉じる`も表示中のため、マーカーで押す
 
+    await hides(app_user, "稼働日の設定")
     await shows(app_user, "6日")
-    assert app_env.todos().workday_overrides == {saturday: True}
-
-    app_user.find(marker=f"work-day-{saturday.isoformat()}").click()  # 既定に戻すと上書きが消える
-
-    await shows(app_user, "5日")
-    assert app_env.todos().workday_overrides == {}
 
 
 async def test_saved_override_is_applied_when_reopened(app_user: User, app_env: AppEnv) -> None:

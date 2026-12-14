@@ -12,6 +12,8 @@ from enum import Enum
 from typing import Any
 from urllib.parse import quote
 
+from todoapp.domain.work_summary import DEFAULT_WORKWEEK
+
 
 class ScheduleType(str, Enum):
     DAILY = "daily"
@@ -719,7 +721,8 @@ class AppData:
     link_templates: list[LinkTemplate] = field(default_factory=list)
     groups: list[Group] = field(default_factory=list)
     estimate_history: list[DailyEstimate] = field(default_factory=list)
-    workday_overrides: dict[date, bool] = field(default_factory=dict)  # 既定(平日・祝日以外)と違う稼働日の指定
+    workday_overrides: dict[date, bool] = field(default_factory=dict)  # 既定(曜日の既定・祝日以外)と違う稼働日の指定
+    workweek: frozenset[int] = DEFAULT_WORKWEEK  # 稼働する曜日の既定(date.weekday()の番号)。既定のときは保存しない
 
 
 def _clamped_day(anchor_day: int, target: date) -> int:

@@ -1620,23 +1620,24 @@ def test_set_workday_stores_only_differences_from_default() -> None:
     service, repository, _ = _service()
     sunday, monday = date(2026, 8, 30), date(2026, 8, 31)
 
-    service.set_workday(sunday, True, {})  # 日曜を稼働日に
-    service.set_workday(monday, False, {})  # 月曜を非稼働日に
+    service.set_workday(sunday, True)  # 日曜を稼働日に
+    service.set_workday(monday, False)  # 月曜を非稼働日に
     assert service.workday_overrides == {sunday: True, monday: False}
     assert repository.saved is not None and repository.saved.workday_overrides == {sunday: True, monday: False}
 
-    service.set_workday(sunday, False, {})  # 既定(非稼働)に戻す
-    service.set_workday(monday, True, {})
+    service.set_workday(sunday, False)  # 既定(非稼働)に戻す
+    service.set_workday(monday, True)
     assert service.workday_overrides == {}
 
 
 def test_set_workday_default_considers_holidays() -> None:
     service, _, _ = _service()
     holiday = date(2026, 8, 31)
+    service.set_holidays({holiday: "臨時休業"})
 
-    service.set_workday(holiday, True, {holiday: "臨時休業"})  # 祝日を稼働日に → 既定(非稼働)と違う
+    service.set_workday(holiday, True)  # 祝日を稼働日に → 既定(非稼働)と違う
     assert service.workday_overrides == {holiday: True}
-    service.set_workday(holiday, False, {holiday: "臨時休業"})
+    service.set_workday(holiday, False)
     assert service.workday_overrides == {}
 
 

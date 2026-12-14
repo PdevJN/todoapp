@@ -51,6 +51,7 @@ from todoapp.ui.manual_record_dialog import ManualRecordDialog
 from todoapp.ui.record_edit_dialog import RecordEditDialog
 from todoapp.ui.record_timeline_dialog import RecordTimelineDialog
 from todoapp.ui.settings_dialog import SettingsDialog
+from todoapp.ui.workday_dialog import WorkdayDialog
 
 
 # 全ての画面(ウィンドウ・ブラウザのタブ)で共有するサービス。画面ごとに作ると、メモリ上のデータが
@@ -321,12 +322,14 @@ def build_app_ui(
         open_category_kind=category_kind_dialog.open_for,
     )
     category_edit_dialog = CategoryEditDialog(service, refresh_all=refresh_all, confirm_dialog=confirm_dialog)
+    workday_dialog = WorkdayDialog(service, holidays, refresh_all=refresh_all)
     category_summary_dialog = CategorySummaryDialog(
         service,
         lambda: config.standard_work_hours,
         lambda: config.overtime_target_hours,
         holidays,
         lambda: config.interrupt_kinds,
+        open_workday_settings=workday_dialog.open,
     )
     category_pick_dialog = CategoryPickDialog(service, refresh_all=refresh_all)
     group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)
@@ -430,6 +433,7 @@ def build_app_ui(
     confirm_dialog.build()
     help_dialog.build()
     settings_dialog.build()
+    workday_dialog.build()
     carry_over_dialog.build()
     link_template_dialog.build()
 
@@ -457,6 +461,7 @@ def build_app_ui(
         confirm_dialog,
         help_dialog,
         settings_dialog,
+        workday_dialog,
         carry_over_dialog,
         link_template_dialog,
     ]
@@ -503,6 +508,7 @@ def build_app_ui(
         open_group_edit_dialog=group_edit_dialog.open_for,
         open_category_summary=category_summary_dialog.open,
         open_settings=settings_dialog.open,
+        open_workday_settings=workday_dialog.open,
         open_link_templates=link_template_dialog.open,
         toggle_interrupt=toggle_interrupt,
         shift_view_date=main_view.shift_view_date,
