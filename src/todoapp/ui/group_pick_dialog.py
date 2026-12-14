@@ -11,7 +11,14 @@ from todoapp.ui.group_name_check import GROUP_PATH_HINT, check_new_group_path
 from todoapp.ui.group_pick_filter import filter_group_rows
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 
-_CURSOR_CLASS = "ring-2 ring-offset-1 ring-black"
+_CURSOR_CLASS = "group-pick-cursor"
+# `グループなし`の行とカーソルの枠線。ライト・ダークのどちらでも見えるよう、色を明示する(ダークは`body--dark`を起点にする)
+_DIALOG_CSS = """
+.group-pick-none { background: #eeeeee; color: #212121; }
+body.body--dark .group-pick-none { background: #3f3f46; color: #f4f4f5; }
+.group-pick-cursor { outline: 2px solid #000000; outline-offset: 1px; }
+body.body--dark .group-pick-cursor { outline-color: #ffffff; }
+"""
 
 
 class GroupPickDialog(DialogMixin):
@@ -26,6 +33,7 @@ class GroupPickDialog(DialogMixin):
         self._rows: list[tuple[str, ui.label]] = []  # 描画した行(候補と同じ順)
 
     def build(self) -> None:
+        ui.add_css(_DIALOG_CSS)
         with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
             ui.label("グループを選択").classes("text-lg font-bold")
             self._count_label = ui.label("").classes("text-sm text-gray-500")
@@ -80,7 +88,7 @@ class GroupPickDialog(DialogMixin):
                 for group in recents:
                     self._row(group.id, group_path_text(groups, group.id), group.color, depth=1)
             if not searching:
-                ui.label("グループなし").classes("w-full px-3 py-1 rounded cursor-pointer bg-grey-3").on(
+                ui.label("グループなし").classes("group-pick-none w-full shrink-0 px-3 py-1 rounded cursor-pointer").on(
                     "click", lambda: self._assign(None)
                 )
             if not result.rows:
@@ -91,7 +99,8 @@ class GroupPickDialog(DialogMixin):
 
     def _row(self, group_id: str, text: str, color: str, depth: int, tooltip: str | None = None) -> None:
         indent = (depth - 1) * 1.25
-        label = ui.label(text).classes(f"px-3 py-1 rounded cursor-pointer text-white bg-{color} ellipsis")
+        # `ellipsis`(overflow: hidden)の行は縦並びの中で縮められるため、`shrink-0`で縮めずにスクロールさせる
+        label = ui.label(text).classes(f"shrink-0 px-3 py-1 rounded cursor-pointer text-white bg-{color} ellipsis")
         label.style(f"margin-left: {indent}rem; width: calc(100% - {indent}rem)")
         label.on("click", lambda gid=group_id: self._assign(gid))
         if tooltip:
