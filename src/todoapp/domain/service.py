@@ -985,6 +985,13 @@ class TodoService:
         item.nth_weekday = nth_weekday if item.schedule_type is ScheduleType.MONTHLY else None
         self._save()
 
+    @undoable("基準日の変更")
+    def set_item_anchor_date(self, item_id: str, anchor_date: date) -> None:
+        """基準日を変更する(編集一覧の`基準日`列から)。検証は画面側で行う。"""
+        item = self._find_item(item_id)
+        item.anchor_date = anchor_date
+        self._save()
+
     @undoable("稼働日だけ表示の設定")
     def set_item_workdays_only(self, item_id: str, workdays_only: bool) -> None:
         """稼働日だけ表示するかを設定する。繰り返し以外のアイテムは持たない(Falseにする)。"""

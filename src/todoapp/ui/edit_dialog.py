@@ -355,10 +355,12 @@ class EditDialog(DialogMixin):
         if error is not None:
             ui.notify(error, type="warning")
             return
+        # 基準日を使わない(未定・間隔1の毎日)ときは、今の基準日を保つ(保存した日に置き換えると、編集一覧の絞り込みが変わるため)
+        current = next((i for i in self._service.items if i.id == self._item_id), None)
         anchor_date = (
             date.fromisoformat(self._anchor_input.value)
             if self._uses_anchor(schedule_type, interval)
-            else date.today()
+            else (current.anchor_date if current is not None else date.today())
         )
         end_date = (
             date.fromisoformat(self._end_date_input.value)
