@@ -116,11 +116,13 @@ class GroupTotals(NamedTuple):
     estimate_seconds: int | None  # 見積りが設定されたアイテムの見積りの和。1件も無ければNone
     cumulative_seconds: float  # 全アイテム(見積り未設定を含む)の累積経過時間の和
     over_count: int  # 累積が見積りを超えているアイテムの数
+    estimated_cumulative_seconds: float = 0.0  # 見積りが設定されたアイテムだけの累積経過時間の和
+    estimated_count: int = 0  # 見積りが設定されたアイテムの数
 
     @property
     def remaining_seconds(self) -> float | None:
-        """見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。"""
-        return None if self.estimate_seconds is None else self.estimate_seconds - self.cumulative_seconds
+        """見積りのあるアイテムだけの 見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。"""
+        return None if self.estimate_seconds is None else self.estimate_seconds - self.estimated_cumulative_seconds
 
 
 class GroupSummary(NamedTuple):
@@ -134,11 +136,16 @@ class GroupSummary(NamedTuple):
     parent_id: str | None = None
     depth: int = 1
     direct: GroupTotals = GroupTotals(0, None, 0.0, 0)
+    estimated_cumulative_seconds: float = 0.0  # 見積りが設定されたアイテムだけの累積経過時間の和
+    estimated_count: int = 0  # 見積りが設定されたアイテムの数
 
     @property
     def remaining_seconds(self) -> float | None:
-        """見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。"""
-        return None if self.estimate_seconds is None else self.estimate_seconds - self.cumulative_seconds
+        """見積りのあるアイテムだけの 見積り合計 − 累積合計(マイナスは超過)。見積りが無ければNone。
+
+        見積りの無いアイテムの累積まで引くと、見積りを付けていないだけで超過に見えるため除く(難易度別のGAPと同じアイテムで数える)。
+        """
+        return None if self.estimate_seconds is None else self.estimate_seconds - self.estimated_cumulative_seconds
 
     def as_direct(self) -> GroupSummary:
         """直接入れたアイテムだけの合計に置き換えたコピー(表示の整形に同じ関数を使うため)。"""
@@ -148,6 +155,8 @@ class GroupSummary(NamedTuple):
             estimate_seconds=d.estimate_seconds,
             cumulative_seconds=d.cumulative_seconds,
             over_count=d.over_count,
+            estimated_cumulative_seconds=d.estimated_cumulative_seconds,
+            estimated_count=d.estimated_count,
         )
 
 
@@ -155,12 +164,15 @@ def _group_totals(members: list[TodoItem], cumulative: dict[str, float]) -> Grou
     # 見積りは10分=0.1666…時間のような小数で保存されるため、秒に丸める(`is_over_estimate`と同じ)
     estimates = {item.id: round(item.estimate_hours * 3600) for item in members}
     with_estimate = [seconds for seconds in estimates.values() if seconds > 0]
+    estimated = [item for item in members if estimates[item.id] > 0]
     over = sum(1 for item in members if 0 < estimates[item.id] < cumulative.get(item.id, 0.0))
     return GroupTotals(
         item_count=len(members),
         estimate_seconds=sum(with_estimate) if with_estimate else None,
         cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in members),
         over_count=over,
+        estimated_cumulative_seconds=sum(cumulative.get(item.id, 0.0) for item in estimated),
+        estimated_count=len(estimated),
     )
 
 
@@ -1204,6 +1216,8 @@ class TodoService:
                     estimate_seconds=total.estimate_seconds,
                     cumulative_seconds=total.cumulative_seconds,
                     over_count=total.over_count,
+                    estimated_cumulative_seconds=total.estimated_cumulative_seconds,
+                    estimated_count=total.estimated_count,
                     parent_id=group_parent_id(by_id, group),
                     depth=depth,
                     direct=_group_totals(own, cumulative),

@@ -50,6 +50,7 @@ async def test_group_list_shows_totals_per_group(app_user: User, app_env: AppEnv
         "02:00:00",
     )
     assert row["over"] is False
+    assert row["remaining_tip"] == "見積りがあるアイテム 1件の 見積り − 累積"
 
 
 async def test_adding_a_group_with_enter(app_user: User, app_env: AppEnv) -> None:

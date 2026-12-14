@@ -22,6 +22,7 @@ from todoapp.ui.formatting import (
     format_estimate_cell,
     format_gap,
     format_group_remaining,
+    group_remaining_tip,
     gap_background,
 )
 from todoapp.ui.work_summary_panel import WorkSummaryPanel
@@ -383,6 +384,10 @@ class CategorySummaryDialog(DialogMixin):
             ui.label(_format_optional(summary.estimate_seconds)).classes(_ITEM_NUMBER_CLASSES)
             ui.label(format_duration(summary.cumulative_seconds)).classes(_ITEM_NUMBER_CLASSES)
             remaining_label = ui.label(remaining_text).classes("w-36 text-right font-mono px-1 rounded")
+            tip = group_remaining_tip(summary)
+            if tip is not None:
+                with remaining_label:
+                    ui.tooltip(tip)
             # `アイテム別`のGAPと同じ赤(超過)/青(余り)の濃淡。GAP = 累積合計 − 見積り合計 = −残り
             remaining = summary.remaining_seconds
             background = gap_background(-remaining if remaining is not None else None, summary.estimate_seconds)

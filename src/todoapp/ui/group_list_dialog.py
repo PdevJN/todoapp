@@ -9,7 +9,7 @@ from todoapp.domain.models import GROUP_PATH_INPUT_MAX_LENGTH, group_parent_id
 from todoapp.domain.service import TodoService
 from todoapp.ui.app_state import AppState
 from todoapp.ui.dialog_base import DialogMixin
-from todoapp.ui.formatting import format_duration, format_group_remaining
+from todoapp.ui.formatting import format_duration, format_group_remaining, group_remaining_tip
 from todoapp.ui.group_name_check import GROUP_PATH_HINT, check_new_group_path
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
 from todoapp.ui.table_layout import FIT_TABLE_CLASS, FIT_TABLE_CSS, fixed_width
@@ -69,7 +69,8 @@ class GroupListDialog(DialogMixin):
                 r"""
                 <q-td :props="props" :class="props.row.over ? 'text-negative' : ''">
                     {{ props.value }}
-                    <q-tooltip v-if="props.value !== '-'">{{ props.value }}</q-tooltip>
+                    <q-tooltip v-if="props.value !== '-'" style="white-space: pre-line">{{ props.value }}
+{{ props.row.remaining_tip }}</q-tooltip>
                 </q-td>
                 """,
             )
@@ -117,6 +118,7 @@ class GroupListDialog(DialogMixin):
                     "estimate": format_duration(summary.estimate_seconds) if summary.estimate_seconds is not None else "-",
                     "cumulative": format_duration(summary.cumulative_seconds),
                     "remaining": remaining,
+                    "remaining_tip": group_remaining_tip(summary) or "",
                     "over": over,
                 }
             )
