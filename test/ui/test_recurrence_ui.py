@@ -242,3 +242,85 @@ async def test_list_row_carries_the_next_dates_tip(app_user: User, app_env: AppE
 
     assert rows["隔週の作業"]["schedule_tip"].startswith("次の対象日: ")
     assert rows["毎日の作業"]["schedule_tip"] == ""
+
+
+# --- 稼働日だけ表示 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        (TodoItem(name="x", schedule_type=ScheduleType.DAILY, anchor_date=date(2026, 12, 1), workdays_only=True), "毎日・稼働日"),
+        (TodoItem(name="x", schedule_type=ScheduleType.WEEKLY, anchor_date=date(2026, 12, 1), interval=2, workdays_only=True), "隔週・稼働日"),
+        (
+            TodoItem(
+                name="x", schedule_type=ScheduleType.MONTHLY, anchor_date=date(2026, 12, 1), interval=2,
+                nth_weekday=NthWeekday(2, 2), workdays_only=True,
+            ),
+            "2か月おき 第2水曜・稼働日",
+        ),
+    ],
+)
+def test_schedule_label_marks_workdays_only(item: TodoItem, expected: str) -> None:
+    assert schedule_label(item) == expected
+
+
+def test_next_due_text_skips_non_workdays_even_for_plain_daily() -> None:
+    from todoapp.ui.formatting import next_due_text
+
+    item = TodoItem(name="x", schedule_type=ScheduleType.DAILY, anchor_date=date(2026, 12, 1), workdays_only=True)
+
+    text = next_due_text(item, date(2026, 12, 18), lambda day: day.weekday() < 5)
+
+    assert text == "次の対象日: 12/18(金)・12/21(月)・12/22(火)"
+
+
+def test_schedule_label_can_leave_out_the_workdays_suffix() -> None:
+    item = TodoItem(name="x", schedule_type=ScheduleType.DAILY, anchor_date=date(2026, 12, 1), workdays_only=True)
+
+    assert schedule_label(item, mark_workdays=False) == "毎日"
+
+
+def test_schedule_tip_puts_the_workdays_note_above_the_next_dates() -> None:
+    from todoapp.ui.formatting import schedule_tip
+
+    item = TodoItem(name="x", schedule_type=ScheduleType.DAILY, anchor_date=date(2026, 12, 1), workdays_only=True)
+
+    assert schedule_tip(item, date(2026, 12, 18), lambda day: day.weekday() < 5) == (
+        "稼働日だけ表示(土日祝・休みの日は出さない)\n次の対象日: 12/18(金)・12/21(月)・12/22(火)"
+    )
+
+
+def test_schedule_tip_is_the_next_dates_or_none_without_the_switch() -> None:
+    from todoapp.ui.formatting import schedule_tip
+
+    daily = TodoItem(name="x", schedule_type=ScheduleType.DAILY, anchor_date=date(2026, 12, 1))
+    weekly = TodoItem(name="x", schedule_type=ScheduleType.WEEKLY, anchor_date=date(2026, 12, 14), interval=2)
+
+    assert schedule_tip(daily, date(2026, 12, 13)) is None
+    assert schedule_tip(weekly, date(2026, 12, 13)) == "次の対象日: 12/14(月)・12/28(月)・01/11(月)"
+
+
+async def test_main_panel_badge_keeps_the_short_label_and_shows_workdays_on_hover(app_user: User, app_env: AppEnv) -> None:
+    from nicegui import ui
+
+    app_env.seed(items=[make_item("メール確認", ScheduleType.DAILY, workdays_only=True)], workday_overrides={date.today(): True})
+
+    await app_user.open("/")
+
+    await shows(app_user, "メール確認")
+    badges = [b.text for b in app_user.find(kind=ui.badge).elements]
+    assert "毎日" in badges and "毎日・稼働日" not in badges  # メインパネルは表示を短く保つ
+    tooltips = [t.text for t in app_user.find(kind=ui.tooltip).elements]
+    assert any(text.startswith("稼働日だけ表示") for text in tooltips)
+
+
+async def test_list_keeps_the_workdays_suffix(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("メール確認", ScheduleType.DAILY, workdays_only=True)], workday_overrides={date.today(): True})
+    await app_user.open("/")
+    await press(app_user, "Escape")
+    await shows(app_user, "編集一覧")
+    from nicegui import ui
+
+    [table] = [t for t in app_user.find(kind=ui.table).elements if any(c["name"] == "end" for c in t.columns)]
+    assert table.rows[0]["schedule"] == "毎日・稼働日"

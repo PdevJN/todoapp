@@ -5,7 +5,7 @@ import random
 import re
 import unicodedata
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
@@ -576,6 +576,7 @@ class TodoItem:
     divider_color: str | None = None  # 区切り行の背景色(`#RRGGBB`)。`None`は通常のアイテム。判定はis_divider()を使う
     interval: int = 1  # 繰り返しの間隔(毎日=N日おき・週次=N週おき・月次=Nか月おき)。1のときは保存しない
     nth_weekday: NthWeekday | None = None  # 月次の「第N曜日」指定。未設定は基準日と同じ日付
+    workdays_only: bool = False  # 稼働日だけ表示する(繰り返しのアイテムのみ有効)。Trueのときだけ保存する
     links: list[ItemLink] = field(default_factory=list)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
@@ -604,6 +605,8 @@ class TodoItem:
             data["interval"] = self.interval
         if self.nth_weekday is not None:
             data["nth_weekday"] = self.nth_weekday.to_dict()
+        if self.workdays_only:
+            data["workdays_only"] = True
         return data
 
     @staticmethod
@@ -631,6 +634,7 @@ class TodoItem:
             divider_color=_parse_divider_color(data.get("divider_color")),
             interval=_parse_interval(data.get("interval")),
             nth_weekday=NthWeekday.from_dict(data.get("nth_weekday")),
+            workdays_only=data.get("workdays_only") is True,
             links=[ItemLink.from_dict(link) for link in data.get("links", [])],
         )
 
@@ -833,11 +837,14 @@ def validate_end_date(schedule_type: ScheduleType, anchor_date: date, end_date: 
     return None
 
 
-def is_due_today(item: TodoItem, today: date) -> bool:
+def is_due_today(item: TodoItem, today: date, is_workday: bool = True) -> bool:
+    """`today`が実行対象日か。`is_workday`は呼び出し側が求めた`today`の稼働日判定(稼働日だけ表示のアイテムで使う)。"""
     if item.schedule_type is ScheduleType.UNDECIDED or has_ended(item, today):
         return False
     if item.schedule_type is ScheduleType.ONE_TIME:
         return today == item.anchor_date
+    if item.workdays_only and not is_workday:
+        return False  # 稼働日でない回は出さない(前後へずらさない)
     if item.schedule_type is ScheduleType.DAILY and item.interval == 1:
         return True  # 間隔1の毎日は基準日を使わない
     # それ以外は基準日から数える。基準日より前の日は対象外とする
@@ -858,12 +865,17 @@ def is_due_today(item: TodoItem, today: date) -> bool:
 NEXT_DUE_SEARCH_DAYS = 366 * 9  # 99か月おきでも次の対象日が見つかる範囲
 
 
-def next_due_dates(item: TodoItem, start: date, count: int) -> list[date]:
-    """`start`(当日を含む)以降の対象日を、近い順に最大`count`件返す(編集フォームの確認表示用)。"""
+def next_due_dates(
+    item: TodoItem, start: date, count: int, is_workday: Callable[[date], bool] | None = None
+) -> list[date]:
+    """`start`(当日を含む)以降の対象日を、近い順に最大`count`件返す(編集フォームの確認表示用)。
+
+    `is_workday`が`None`なら、全ての日を稼働日として扱う。
+    """
     result: list[date] = []
     for offset in range(NEXT_DUE_SEARCH_DAYS):
         day = start + timedelta(days=offset)
-        if is_due_today(item, day):
+        if is_due_today(item, day, is_workday(day) if is_workday is not None else True):
             result.append(day)
             if len(result) == count:
                 break

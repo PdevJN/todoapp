@@ -121,12 +121,14 @@ def build_app_ui(
         holidays.clear()
         holidays.update(fetched)
         holiday_repository.save(holidays)
+        service.set_holidays(holidays)
         return True
 
     if not holidays:
         # キャッシュが無い初回起動時のみ自動取得を試みる(内閣府の祝日CSV)。
         # オフライン等で失敗しても起動は継続し、後から手動更新ボタンで再試行できる
         _refresh_holidays()
+    service.set_holidays(holidays)
 
     # value=Noneでシステムのダーク/ライト設定に追従する「自動」がデフォルトになる
     dark_mode = ui.dark_mode(value=theme_to_dark_mode_value(config.theme), on_change=_on_theme_change)
