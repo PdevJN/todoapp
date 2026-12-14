@@ -138,6 +138,7 @@ class CategorySummaryDialog(DialogMixin):
         get_overtime_target_hours: Callable[[], float],
         holidays: dict[date, str],
         get_interrupt_kinds: Callable[[], list[str]],
+        open_workday_settings: Callable[[], None],
     ) -> None:
         self._service = service
         self._get_interrupt_kinds = get_interrupt_kinds
@@ -146,7 +147,9 @@ class CategorySummaryDialog(DialogMixin):
         # グラフの表示状態はタブごとに独立して持つ
         self._pie_visible = dict.fromkeys(_TABS, False)
         self._collapsed_groups: set[str] = set()  # 折りたたんだグループ(開くたびに空から)
-        self.work_panel = WorkSummaryPanel(service, get_standard_work_hours, get_overtime_target_hours, holidays)
+        self.work_panel = WorkSummaryPanel(
+            service, get_standard_work_hours, get_overtime_target_hours, holidays, open_workday_settings
+        )
 
     def build(self) -> None:
         # アイテム別タブは列が多いため、他のダイアログ(最大w-[36rem])と同程度の幅に広げる

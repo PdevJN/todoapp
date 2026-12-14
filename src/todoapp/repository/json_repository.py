@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from todoapp.domain.models import AppData, Category, DailyEstimate, ExecutionRecord, Group, LinkTemplate, TodoItem
+from todoapp.domain.work_summary import DEFAULT_WORKWEEK, parse_workweek
 from todoapp.repository.safe_io import atomic_write_text, backup_path, quarantine
 
 SCHEMA_VERSION = 3
@@ -107,10 +108,11 @@ class JsonTodoRepository:
             groups=groups,
             estimate_history=estimate_history,
             workday_overrides=workday_overrides,
+            workweek=parse_workweek(raw.get("workweek")),
         )
 
     def save(self, data: AppData) -> None:
-        payload = {
+        payload: dict[str, Any] = {
             "version": SCHEMA_VERSION,
             "items": [item.to_dict() for item in data.items],
             "records": [record.to_dict() for record in data.records],
@@ -120,4 +122,6 @@ class JsonTodoRepository:
             "estimate_history": [entry.to_dict() for entry in data.estimate_history],
             "workday_overrides": {day.isoformat(): workday for day, workday in sorted(data.workday_overrides.items())},
         }
+        if data.workweek != DEFAULT_WORKWEEK:
+            payload["workweek"] = sorted(data.workweek)
         atomic_write_text(self._path, json.dumps(payload, ensure_ascii=False, indent=2), backup=True)

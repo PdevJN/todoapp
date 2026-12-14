@@ -19,7 +19,7 @@ from todoapp.domain.work_summary import (
     recent_months_stats,
     validate_period,
 )
-from todoapp.ui.formatting import WEEKDAY_LABELS, format_hhmm, format_signed_hhmm
+from todoapp.ui.formatting import format_hhmm, format_signed_hhmm
 
 _MODE_MONTH = "month"
 _MODE_PERIOD = "period"
@@ -91,8 +91,10 @@ class WorkSummaryPanel:
         get_standard_work_hours: Callable[[], float],
         get_overtime_target_hours: Callable[[], float],
         holidays: dict[date, str],
+        open_workday_settings: Callable[[], None],
     ) -> None:
         self._service = service
+        self._open_workday_settings = open_workday_settings
         self._get_standard_work_hours = get_standard_work_hours
         self._get_overtime_target_hours = get_overtime_target_hours
         self._holidays = holidays
@@ -129,8 +131,10 @@ class WorkSummaryPanel:
             self._summary_container = ui.column().classes("w-full gap-0")
             self._breakdown_container = ui.column().classes("w-full gap-0")
             self._recent_container = ui.column().classes("w-full gap-0")
-            with ui.expansion("稼働日を選ぶ").classes("w-full"):
-                self._calendar_container = ui.column().classes("w-full gap-2")
+            # 稼働日は専用の設定画面で変える(閉じるとrefresh_all()で集計も描き直す)
+            ui.button("稼働日を設定", icon="event", on_click=self._open_workday_settings).props("flat").mark(
+                "open-workday-settings"
+            )
         self._built = True
 
     def reset(self) -> None:
@@ -163,7 +167,6 @@ class WorkSummaryPanel:
         self._render_breakdown(summary)
         self._render_recent_months(end)
         self._update_chart(summary)
-        self._render_calendar(summary)
 
     def _range(self) -> tuple[date, date]:
         if self._mode == _MODE_MONTH:
@@ -359,46 +362,3 @@ class WorkSummaryPanel:
         self._chart.update()
         self._chart.set_visibility(has_data)
         self._chart_empty_label.set_visibility(not has_data)
-
-    def _render_calendar(self, summary: WorkSummary) -> None:
-        """期間内の日を月ごとの格子で並べる。クリックで稼働/非稼働を切り替える。"""
-        months: dict[tuple[int, int], list[WorkDayRow]] = {}
-        for row in summary.rows:
-            months.setdefault((row.day.year, row.day.month), []).append(row)
-        self._calendar_container.clear()
-        with self._calendar_container:
-            for (year, month), rows in months.items():
-                ui.label(f"{year}年{month}月").classes("text-sm font-bold text-gray-600")
-                with ui.grid(columns=7).classes("gap-1"):
-                    for weekday in WEEKDAY_LABELS:
-                        ui.label(weekday).classes("text-xs text-center text-gray-500")
-                    for _ in range(rows[0].day.weekday()):  # 月曜始まりで、月初の曜日まで空ける
-                        ui.label("")
-                    for row in rows:
-                        self._render_day_button(row)
-
-    def _render_day_button(self, row: WorkDayRow) -> None:
-        holiday_name = self._holidays.get(row.day)
-        if row.is_workday:
-            props = "color=primary"
-        elif holiday_name:
-            props = "color=green-2 text-color=green-9"
-        else:
-            props = "color=grey-4 text-color=grey-8"
-        button = (
-            ui.button(
-                str(row.day.day), on_click=lambda day=row.day, workday=row.is_workday: self._toggle(day, not workday)
-            )
-            .props(f"dense unelevated size=sm {props}")
-            .classes("w-8")
-            .mark(f"work-day-{row.day.isoformat()}")
-        )
-        if row.day in self._service.workday_overrides:
-            button.classes("outline outline-2 outline-orange-400")  # 既定から変更した日
-        state = "稼働日" if row.is_workday else "非稼働日"
-        with button:
-            ui.tooltip(f"{holiday_name}・{state}" if holiday_name else state)
-
-    def _toggle(self, day: date, workday: bool) -> None:
-        self._service.set_workday(day, workday, self._holidays)
-        self.refresh()

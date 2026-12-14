@@ -136,10 +136,10 @@ def test_holidays_are_not_workdays_after_set_holidays() -> None:
 def test_workday_override_wins_over_the_weekend() -> None:
     on = _item(workdays_only=True)
     service = _service_with(on)
-    service.set_workday(SAT, True, {})  # 格子で土曜を稼働日にする
+    service.set_workday(SAT, True)  # 格子で土曜を稼働日にする
 
     assert service.items_due_today(SAT) == [on]
-    service.set_workday(MON, False, {})  # 平日をオフにする
+    service.set_workday(MON, False)  # 平日をオフにする
     assert service.items_due_today(MON) == []
 
 

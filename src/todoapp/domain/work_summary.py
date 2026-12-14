@@ -6,6 +6,16 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 MAX_PERIOD_DAYS = 366
+DEFAULT_WORKWEEK: frozenset[int] = frozenset({0, 1, 2, 3, 4})  # 稼働する曜日の既定(月〜金。date.weekday()の番号)
+
+
+def parse_workweek(raw: object) -> frozenset[int]:
+    """保存データの`workweek`を読む。無い・リストでない・0〜6以外を含む・空は既定(月〜金)とする。"""
+    if not isinstance(raw, list) or not raw:
+        return DEFAULT_WORKWEEK
+    if not all(isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 6 for value in raw):
+        return DEFAULT_WORKWEEK
+    return frozenset(raw)
 
 
 @dataclass(frozen=True)
@@ -60,24 +70,33 @@ class RecentMonthsStats:
     min_month: MonthRow  # 残業時間(マイナスは0)が最小の月
 
 
-def is_workday(day: date, overrides: Mapping[date, bool], holidays: Mapping[date, str]) -> bool:
-    """稼働日か。上書きがあればその値、無ければ平日(月〜金)かつ祝日でない日。"""
+def is_workday(
+    day: date,
+    overrides: Mapping[date, bool],
+    holidays: Mapping[date, str],
+    workweek: frozenset[int] = DEFAULT_WORKWEEK,
+) -> bool:
+    """稼働日か。上書きがあればその値、無ければ曜日の既定に含まれ、かつ祝日でない日。"""
     if day in overrides:
         return overrides[day]
-    return day.weekday() < 5 and day not in holidays
+    return day.weekday() in workweek and day not in holidays
 
 
 MAX_WORKDAY_SEARCH_DAYS = 366
 
 
 def next_workday(
-    start: date, step: int, overrides: Mapping[date, bool], holidays: Mapping[date, str]
+    start: date,
+    step: int,
+    overrides: Mapping[date, bool],
+    holidays: Mapping[date, str],
+    workweek: frozenset[int] = DEFAULT_WORKWEEK,
 ) -> date | None:
     """`start`の翌日(`step`が正)または前日(負)から1日ずつ進み、最初の稼働日を返す。1年以内に無ければ`None`。"""
     direction = 1 if step > 0 else -1
     for offset in range(1, MAX_WORKDAY_SEARCH_DAYS + 1):
         day = start + timedelta(days=direction * offset)
-        if is_workday(day, overrides, holidays):
+        if is_workday(day, overrides, holidays, workweek):
             return day
     return None
 
@@ -105,6 +124,7 @@ def build_work_summary(
     holidays: Mapping[date, str],
     estimates: Mapping[date, int],
     actuals: Mapping[date, float],
+    workweek: frozenset[int] = DEFAULT_WORKWEEK,
 ) -> WorkSummary:
     message = validate_period(start, end)
     if message is not None:
@@ -112,7 +132,7 @@ def build_work_summary(
     rows = [
         WorkDayRow(
             day=day,
-            is_workday=is_workday(day, overrides, holidays),
+            is_workday=is_workday(day, overrides, holidays, workweek),
             estimate_seconds=estimates.get(day),
             actual_seconds=actuals.get(day, 0.0),
         )
