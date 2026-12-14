@@ -45,7 +45,8 @@ class HelpDialog(DialogMixin):
             with ui.column().classes("w-full gap-1"):
                 for keys, description in _SHORTCUTS:
                     with ui.row().classes("w-full items-start gap-3 flex-nowrap"):
-                        ui.label(keys).classes("font-mono text-sm whitespace-nowrap shrink-0 w-52")
+                        # 長いキー(`Shift + Cmd/Ctrl + Z / Ctrl + Y`など)は幅の固定された欄からはみ出して説明に重なるため、欄の中で折り返す
+                        ui.label(keys).classes("font-mono text-sm break-words shrink-0 w-52")
                         ui.label(description).classes("text-sm text-gray-600")
             ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
 
