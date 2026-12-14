@@ -50,6 +50,7 @@ from todoapp.ui.main_view import MainView
 from todoapp.ui.manual_record_dialog import ManualRecordDialog
 from todoapp.ui.record_edit_dialog import RecordEditDialog
 from todoapp.ui.record_timeline_dialog import RecordTimelineDialog
+from todoapp.ui import shift_seconds
 from todoapp.ui.settings_dialog import SettingsDialog
 from todoapp.ui.workday_dialog import WorkdayDialog
 
@@ -134,6 +135,9 @@ def build_app_ui(
 
     # value=Noneでシステムのダーク/ライト設定に追従する「自動」がデフォルトになる
     dark_mode = ui.dark_mode(value=theme_to_dark_mode_value(config.theme), on_change=_on_theme_change)
+
+    # `Shift`を押している間だけ秒まで表示する(作業ログの`実行順`・集計画面)
+    shift_seconds.install()
 
     # 選択中の行のハイライト・淡色テキストはライトモード向けの固定色(Tailwind)のため、
     # ダークモードではデフォルトの明るい文字色と衝突して読めなくなる。

@@ -54,7 +54,7 @@ def test_gap_pie_data_tooltip_shows_signed_gap_estimate_and_cumulative() -> None
 
     data = gap_pie_data([row])
 
-    assert data[0]["tooltip"] == "設計  GAP +00:04:07 (見積り 00:12:00 / 累積 00:16:07)"
+    assert data[0]["tooltip"] == "設計  GAP +00:04 (見積り 00:12 / 累積 00:16)"
 
 
 def test_gap_pie_data_excludes_rows_without_gap_or_with_zero_gap() -> None:
@@ -171,8 +171,8 @@ def test_difficulty_pie_data_uses_accumulated_seconds_and_difficulty_colors() ->
     assert [d["value"] for d in data] == [1800.0, 7200.0, 600.0]
     assert data[0]["itemStyle"] == {"color": "#03a9f4"}
     assert data[2]["itemStyle"] == {"color": UNCATEGORIZED_COLOR}
-    assert data[0]["tooltip"] == "易  累積 00:30:00・2件 / GAP -00:30:00"
-    assert data[1]["tooltip"] == "難  累積 02:00:00・1件 / GAP -"
+    assert data[0]["tooltip"] == "易  累積 00:30・2件 / GAP -00:30"
+    assert data[1]["tooltip"] == "難  累積 02:00・1件 / GAP -"
 
 
 def test_difficulty_pie_data_is_empty_without_accumulated_time() -> None:

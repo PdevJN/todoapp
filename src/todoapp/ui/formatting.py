@@ -67,14 +67,6 @@ def format_estimate(estimate_hours: float) -> str:
     return f"{minutes}分"
 
 
-def format_estimate_cell(estimate_seconds: float | None, today_estimate_seconds: float | None) -> str:
-    """集計画面の見積り欄。本日だけの限定見積りがあれば括弧書きで併記する。"""
-    text = format_duration(estimate_seconds) if estimate_seconds is not None else "-"
-    if today_estimate_seconds is None:
-        return text
-    return f"{text} ({format_duration(today_estimate_seconds)})"
-
-
 def format_work_balance(standard_work_hours: float, planned_seconds: float) -> tuple[str, bool]:
     """標準労働時間から本日の見積り合計を引いた残りの表示と、超過したか(ちょうどは超過にしない)を返す。"""
     balance_seconds = round(standard_work_hours * 3600) - round(planned_seconds)
@@ -212,25 +204,42 @@ def end_date_text(item: TodoItem) -> str:
     return item.end_date.strftime("%m/%d")
 
 
-def format_group_remaining(summary: GroupSummary) -> tuple[str, bool]:
-    """グループの`残り`の表示文言と、超過しているか(ちょうどは超過にしない)。見積りが無ければ`-`。
-
-    残りは見積りのあるアイテムだけで数えるため、計算から外した見積りなしのアイテムがあれば件数を添える。
-    """
+def _group_remaining_value(summary: GroupSummary, fmt: Callable[[float], str]) -> tuple[str, bool]:
     remaining = summary.remaining_seconds
     if remaining is None:
         return "-", False
     over = round(remaining) < 0
-    text = f"超過 {format_duration(abs(remaining))}" if over else format_duration(remaining)
+    return (f"超過 {fmt(abs(remaining))}" if over else fmt(remaining)), over
+
+
+def group_remaining_notes(summary: GroupSummary) -> list[str]:
+    """`残り`に添える件数(`超過 1件`・`見積りなし 2件`)。見積りが無ければ空。"""
+    if summary.remaining_seconds is None:
+        return []
     notes = []
     if summary.over_count > 0:
         notes.append(f"超過 {summary.over_count}件")
     unestimated = summary.item_count - summary.estimated_count
     if unestimated > 0:
         notes.append(f"見積りなし {unestimated}件")
+    return notes
+
+
+def format_group_remaining(summary: GroupSummary) -> tuple[str, bool]:
+    """グループの`残り`の表示文言と、超過しているか(ちょうどは超過にしない)。見積りが無ければ`-`。
+
+    残りは見積りのあるアイテムだけで数えるため、計算から外した見積りなしのアイテムがあれば件数を添える。
+    """
+    text, over = _group_remaining_value(summary, format_duration)
+    notes = group_remaining_notes(summary)
     if notes:
         text += f"({'・'.join(notes)})"
     return text, over
+
+
+def format_group_remaining_value(summary: GroupSummary, *, seconds: bool) -> str:
+    """件数を添えない`残り`の値(集計画面用)。`seconds`なら秒まで、そうでなければ時分。"""
+    return _group_remaining_value(summary, format_duration if seconds else format_hhmm)[0]
 
 
 def group_remaining_tip(summary: GroupSummary) -> str | None:
