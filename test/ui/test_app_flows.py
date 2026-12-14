@@ -68,7 +68,7 @@ async def test_main_panel_shows_only_items_due_today(app_user: User, app_env: Ap
 
 
 async def test_undecided_item_is_hidden_on_main_but_shown_in_list(app_user: User, app_env: AppEnv) -> None:
-    app_env.seed(items=[make_item("いつかやる", ScheduleType.UNDECIDED, anchor_date=TOMORROW), make_item("今日だけ", anchor_date=TOMORROW)])
+    app_env.seed(items=[make_item("いつかやる", ScheduleType.UNDECIDED, anchor_date=TOMORROW), make_item("今日だけ", ScheduleType.ONE_TIME, anchor_date=TOMORROW)])
     await app_user.open("/")
 
     await hides(app_user, "いつかやる")
@@ -79,7 +79,7 @@ async def test_undecided_item_is_hidden_on_main_but_shown_in_list(app_user: User
     rows = {row["name"]: row for row in table.rows}
     assert rows["いつかやる"]["anchor"] == "-"
     assert rows["いつかやる"]["schedule"] == "未定"
-    assert "今日だけ" not in rows  # 基準日が当日の絞り込みは、未定以外にも効く
+    assert "今日だけ" not in rows  # 基準日が当日の絞り込みは、未定以外にも効く(間隔1の毎日は除外しない)
 
 
 async def test_work_balance_shows_standard_hours_minus_today_estimates(app_user: User, app_env: AppEnv) -> None:
@@ -752,7 +752,7 @@ async def test_dropping_a_row_in_filtered_edit_list_moves_to_the_target_position
     app_user: User, app_env: AppEnv
 ) -> None:
     # 絞り込みで見えない行(基準日が別の日のB)があっても、移動先の位置へ入る
-    app_env.seed(items=[make_item("A"), make_item("B", anchor_date=TOMORROW), make_item("C")])
+    app_env.seed(items=[make_item("A"), make_item("B", ScheduleType.ONE_TIME, anchor_date=TOMORROW), make_item("C")])
     await app_user.open("/")
     await press(app_user, "Escape")
     await shows(app_user, "編集一覧")

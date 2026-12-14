@@ -51,9 +51,11 @@ class ListView:
         state: AppState,
         refresh_all: Callable[[], None],
         open_end_date_dialog: Callable[[str], None],
+        open_anchor_date_dialog: Callable[[str], None],
     ) -> None:
         self._service = service
         self._open_end_date_dialog = open_end_date_dialog
+        self._open_anchor_date_dialog = open_anchor_date_dialog
         self._state = state
         self._refresh_all = refresh_all
         self._rendered_ids: list[str] = []
@@ -109,6 +111,7 @@ class ListView:
             self.table.on("rowClick", self._on_row_click, args=[[], ["id"]])
             self.table.on("openLink", self._on_open_link)
             self.table.on("editEndDate", self._on_edit_end_date)
+            self.table.on("editAnchorDate", self._on_edit_anchor_date)
             # メインパネルと同様に、アイテム名の隣にスケジュール種別をバッジで併記する
             self.table.add_slot(
                 "body-cell-name",
@@ -171,6 +174,20 @@ class ListView:
                 </q-td>
                 """,
             )
+            # 未定以外は、基準日のセルのクリックで基準日を変更できる(行の選択には伝えない)
+            self.table.add_slot(
+                "body-cell-anchor",
+                r"""
+                <q-td :props="props">
+                    <span v-if="props.row.anchor_editable" class="cursor-pointer" style="text-decoration: underline dotted"
+                          @click.stop="$parent.$emit('editAnchorDate', {id: props.row.id})">
+                        {{ props.row.anchor }}
+                        <q-tooltip>クリックで基準日を変更</q-tooltip>
+                    </span>
+                    <span v-else>{{ props.row.anchor }}</span>
+                </q-td>
+                """,
+            )
             # 行をドラッグ&ドロップで並べ替える(メインパネルと同じ並び)
             SortableTable(self.table, self._on_reorder)
             self.render()
@@ -201,6 +218,9 @@ class ListView:
 
     def _on_edit_end_date(self, e: GenericEventArguments) -> None:
         self._open_end_date_dialog(e.args["id"])
+
+    def _on_edit_anchor_date(self, e: GenericEventArguments) -> None:
+        self._open_anchor_date_dialog(e.args["id"])
 
     def _on_select(self, e: TableSelectionEventArguments) -> None:
         self._state.select_items({row["id"] for row in e.selection})
@@ -274,9 +294,10 @@ class ListView:
                 continue
             if schedule_filter and item.schedule_type.value not in schedule_filter:
                 continue
-            # 未定は基準日を持たないため、基準日の絞り込みでは除外しない
+            # 未定と、間隔1の毎日(常に対象)は基準日を判定に使わないため、基準日の絞り込みでは除外しない
             is_undecided = item.schedule_type is ScheduleType.UNDECIDED
-            if anchor_filter is not None and not is_undecided and item.anchor_date != anchor_filter:
+            ignores_anchor = is_undecided or (item.schedule_type is ScheduleType.DAILY and item.interval == 1)
+            if anchor_filter is not None and not ignores_anchor and item.anchor_date != anchor_filter:
                 continue
             group = groups_by_id.get(item.group_id) if item.group_id else None
             if group_filter == _GROUP_NONE and group is not None:
@@ -300,6 +321,7 @@ class ListView:
                     "schedule": schedule_label(item),
                     "schedule_tip": next_due_text(item, today, self._service.is_workday) or "",
                     "anchor": "-" if is_undecided else item.anchor_date.strftime("%m/%d"),
+                    "anchor_editable": not is_undecided,
                     "end": end_date_text(item),
                     "end_editable": item.schedule_type in REPEATING_SCHEDULES,
                     "ended": has_ended(item, today),

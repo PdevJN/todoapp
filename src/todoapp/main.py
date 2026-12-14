@@ -34,6 +34,7 @@ from todoapp.ui.category_summary_dialog import CategorySummaryDialog
 from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.edit_dialog import EditDialog
+from todoapp.ui.anchor_date_dialog import AnchorDateDialog
 from todoapp.ui.end_date_dialog import EndDateDialog
 from todoapp.ui.group_create_dialog import GroupCreateDialog
 from todoapp.ui.group_edit_dialog import GroupEditDialog
@@ -350,7 +351,14 @@ def build_app_ui(
         next_workday=lambda day, step: service.next_workday(day, step, holidays),
     )
     end_date_dialog = EndDateDialog(service, refresh_all=refresh_all)
-    list_view = ListView(service, state, refresh_all=refresh_all, open_end_date_dialog=end_date_dialog.open_for)
+    anchor_date_dialog = AnchorDateDialog(service, refresh_all=refresh_all)
+    list_view = ListView(
+        service,
+        state,
+        refresh_all=refresh_all,
+        open_end_date_dialog=end_date_dialog.open_for,
+        open_anchor_date_dialog=anchor_date_dialog.open_for,
+    )
     edit_dialog = EditDialog(
         service,
         refresh_all=refresh_all,
@@ -403,6 +411,7 @@ def build_app_ui(
     list_root = list_view.build()
     edit_dialog.build()
     end_date_dialog.build()
+    anchor_date_dialog.build()
     log_view.build()
     record_edit_dialog.build()
     manual_record_dialog.build()
@@ -430,6 +439,7 @@ def build_app_ui(
     all_dialogs: list[DialogMixin] = [
         edit_dialog,
         end_date_dialog,
+        anchor_date_dialog,
         log_view,
         record_edit_dialog,
         record_timeline_dialog,

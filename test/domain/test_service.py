@@ -1707,3 +1707,14 @@ def test_set_item_end_date_hides_the_item_after_the_end_date() -> None:
     assert service.items_due_today(date(2026, 9, 1)) == []
     service.set_item_end_date(item.id, None)
     assert [i.id for i in service.items_due_today(date(2026, 9, 1))] == [item.id]
+
+
+def test_set_item_anchor_date_saves_and_undoes() -> None:
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, date(2026, 8, 1))
+
+    service.set_item_anchor_date(item.id, date(2026, 8, 20))
+
+    assert item.anchor_date == date(2026, 8, 20)
+    service.undo()
+    assert service.items[0].anchor_date == date(2026, 8, 1)
