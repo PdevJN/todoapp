@@ -213,15 +213,31 @@ def end_date_text(item: TodoItem) -> str:
 
 
 def format_group_remaining(summary: GroupSummary) -> tuple[str, bool]:
-    """グループの`残り`の表示文言と、超過しているか(ちょうどは超過にしない)。見積りが無ければ`-`。"""
+    """グループの`残り`の表示文言と、超過しているか(ちょうどは超過にしない)。見積りが無ければ`-`。
+
+    残りは見積りのあるアイテムだけで数えるため、計算から外した見積りなしのアイテムがあれば件数を添える。
+    """
     remaining = summary.remaining_seconds
     if remaining is None:
         return "-", False
     over = round(remaining) < 0
     text = f"超過 {format_duration(abs(remaining))}" if over else format_duration(remaining)
+    notes = []
     if summary.over_count > 0:
-        text += f"(超過 {summary.over_count}件)"
+        notes.append(f"超過 {summary.over_count}件")
+    unestimated = summary.item_count - summary.estimated_count
+    if unestimated > 0:
+        notes.append(f"見積りなし {unestimated}件")
+    if notes:
+        text += f"({'・'.join(notes)})"
     return text, over
+
+
+def group_remaining_tip(summary: GroupSummary) -> str | None:
+    """グループの`残り`の説明(どのアイテムで数えたか)。見積りが無ければNone。"""
+    if summary.remaining_seconds is None:
+        return None
+    return f"見積りがあるアイテム {summary.estimated_count}件の 見積り − 累積"
 
 
 def format_group_summary(summary: GroupSummary) -> str:

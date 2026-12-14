@@ -12,6 +12,7 @@ from todoapp.ui.formatting import (
     format_estimate_cell,
     format_gap,
     format_group_remaining,
+    group_remaining_tip,
     format_group_summary,
     format_hhmm,
     format_signed_hhmm,
@@ -204,8 +205,17 @@ def test_format_signed_hhmm(seconds: float, expected: str) -> None:
     assert format_signed_hhmm(seconds) == expected
 
 
-def _group_summary(estimate: int | None, cumulative: float, over: int = 0) -> GroupSummary:
-    return GroupSummary(Group(name="G"), 3, estimate, cumulative, over)
+def _group_summary(estimate: int | None, cumulative: float, over: int = 0, unestimated: int = 0) -> GroupSummary:
+    # 見積りなしのアイテムは累積0として作る(残りは見積りのあるアイテムだけで数える)
+    return GroupSummary(
+        Group(name="G"),
+        3,
+        estimate,
+        cumulative,
+        over,
+        estimated_cumulative_seconds=cumulative,
+        estimated_count=3 - unestimated,
+    )
 
 
 def test_format_group_remaining_shows_the_left_over_time() -> None:
@@ -215,6 +225,26 @@ def test_format_group_remaining_shows_the_left_over_time() -> None:
 def test_format_group_remaining_marks_over_budget_and_over_count() -> None:
     assert format_group_remaining(_group_summary(3600, 2 * 3600, over=2)) == ("超過 01:00:00(超過 2件)", True)
     assert format_group_remaining(_group_summary(5 * 3600, 4 * 3600, over=1)) == ("01:00:00(超過 1件)", False)
+
+
+def test_format_group_remaining_counts_items_without_estimates() -> None:
+    assert format_group_remaining(_group_summary(3600, 600, unestimated=2)) == ("00:50:00(見積りなし 2件)", False)
+    assert format_group_remaining(_group_summary(3600, 2 * 3600, over=1, unestimated=1)) == (
+        "超過 01:00:00(超過 1件・見積りなし 1件)",
+        True,
+    )
+
+
+def test_format_group_remaining_ignores_the_time_of_items_without_estimates() -> None:
+    summary = GroupSummary(
+        Group(name="G"), 2, 3600, 5 * 3600.0, 0, estimated_cumulative_seconds=1800.0, estimated_count=1
+    )
+    assert format_group_remaining(summary) == ("00:30:00(見積りなし 1件)", False)
+
+
+def test_group_remaining_tip_explains_which_items_are_counted() -> None:
+    assert group_remaining_tip(_group_summary(3600, 600, unestimated=1)) == "見積りがあるアイテム 2件の 見積り − 累積"
+    assert group_remaining_tip(_group_summary(None, 600)) is None
 
 
 def test_format_group_remaining_exactly_used_up_is_not_over() -> None:

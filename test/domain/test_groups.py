@@ -123,7 +123,9 @@ def test_group_summary_totals() -> None:
     assert summary.item_count == 3
     assert summary.estimate_seconds == 5 * 3600
     assert summary.cumulative_seconds == 4.5 * 3600
-    assert summary.remaining_seconds == 0.5 * 3600
+    # 残りは見積りのあるアイテムだけで数える(見積りなしの30分は引かない)
+    assert summary.remaining_seconds == 3600
+    assert (summary.estimated_count, summary.estimated_cumulative_seconds) == (2, 4 * 3600)
     assert summary.over_count == 1
 
 
@@ -298,7 +300,10 @@ def test_summaries_roll_up_descendants_and_keep_direct_totals() -> None:
 
     top = summaries[a.id]
     assert (top.item_count, top.estimate_seconds, top.cumulative_seconds, top.over_count) == (4, 6 * 3600, 5 * 3600, 1)
-    assert top.remaining_seconds == 3600
+    assert top.remaining_seconds == 2 * 3600  # 見積りなしの1時間は引かない
+    assert top.estimated_count == 3
+    assert top.direct.estimated_count == 1 and top.direct.remaining_seconds == 3600
+    assert summaries[c.id].as_direct().remaining_seconds == -3600  # 動き: 見積り3時間・累積4時間
     assert top.direct.item_count == 1 and top.direct.estimate_seconds == 3600 and top.direct.cumulative_seconds == 0
     assert (summaries[b.id].item_count, summaries[b.id].estimate_seconds) == (3, 6 * 3600 - 3600)
     assert (summaries[c.id].item_count, summaries[c.id].depth, summaries[c.id].parent_id) == (2, 3, b.id)

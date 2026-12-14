@@ -94,6 +94,7 @@ async def test_summary_dialog_group_tab_lists_groups(app_user: User, app_env: Ap
 
     await shows(app_user, "テスト設計")
     await shows(app_user, "02:00:00")
+    await shows(app_user, "見積りがあるアイテム 1件の 見積り − 累積")
 
 
 def test_group_pie_data_uses_top_level_groups_with_rolled_up_totals() -> None:
