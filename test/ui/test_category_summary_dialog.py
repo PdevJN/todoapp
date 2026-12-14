@@ -1,3 +1,5 @@
+import pytest
+from nicegui import ui
 from nicegui.testing import User
 
 from test.ui.harness import AppEnv, hides, make_item, press, select_tab, shows
@@ -239,3 +241,40 @@ async def test_interrupt_tab_lists_kinds_and_totals(app_user: User, app_env: App
     await shows(app_user, "割り込み合計")
     await shows(app_user, "00:30:00")
     await shows(app_user, "未分類")
+
+
+async def test_each_tab_shows_its_scope(app_user: User, app_env: AppEnv) -> None:
+    from datetime import date
+
+    from todoapp.ui.formatting import format_weekday
+
+    app_env.seed()
+    await app_user.open("/")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+
+    today = date.today()
+    day = f"{today:%m/%d}{format_weekday(today)}"
+    expected = {
+        "category": f"{day}の実行時間",
+        "item": f"{day}の対象・実行したアイテム(累積・見積り・GAPは全期間)",
+        "group": "全期間・現存する全アイテム(完了・終了済みを含む)",
+        "difficulty": "全期間・現存する全アイテム(完了・終了済みを含む)",
+        "interrupt": f"{day}の割り込み",
+    }
+    for tab, text in expected.items():
+        [label] = app_user.find(marker=f"summary-scope-{tab}").elements
+        assert isinstance(label, ui.label) and label.text == text
+    # 稼働集計は月・期間の切り替えが範囲を示すため出さない
+    with pytest.raises(AssertionError):
+        app_user.find(marker="summary-scope-work")
+
+
+async def test_item_tab_headers_explain_today_and_all_time(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("メール確認")])
+    await app_user.open("/")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+    select_tab(app_user, "アイテム別")
+
+    await shows(app_user, "全期間")

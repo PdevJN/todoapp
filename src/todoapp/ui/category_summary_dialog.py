@@ -22,6 +22,7 @@ from todoapp.ui.formatting import (
     format_estimate_cell,
     format_gap,
     format_group_remaining,
+    format_weekday,
     group_remaining_tip,
     gap_background,
 )
@@ -45,6 +46,12 @@ _CATEGORY_TOOLTIP_FORMATTER = (
 _GAP_TOOLTIP_FORMATTER = "p => `${p.data.tooltip} (${p.percent}%)`"
 _ITEM_ROW_CLASSES = "w-full items-center border-b py-1 px-1 no-wrap gap-1"
 _ITEM_NUMBER_CLASSES = "w-20 text-right font-mono px-1"
+_ALL_TIME_SCOPE = "全期間・現存する全アイテム(完了・終了済みを含む)"
+
+
+def _day_text(day: date) -> str:
+    """集計の範囲の表示用の日付(`12/15(火)`)。"""
+    return f"{day:%m/%d}{format_weekday(day)}"
 
 
 def pie_chart_data(totals: list[tuple[Category | None, float]]) -> list[dict[str, Any]]:
@@ -145,6 +152,7 @@ class CategorySummaryDialog(DialogMixin):
         self._get_interrupt_kinds = get_interrupt_kinds
         self._selected_key: str | None = None
         self._built = False
+        self._scope_labels: dict[str, ui.label] = {}
         # グラフの表示状態はタブごとに独立して持つ
         self._pie_visible = dict.fromkeys(_TABS, False)
         self._collapsed_groups: set[str] = set()  # 折りたたんだグループ(開くたびに空から)
@@ -178,6 +186,7 @@ class CategorySummaryDialog(DialogMixin):
                     self.pie_container, self.pie_chart, self.pie_empty_label = self._build_pie(
                         _CATEGORY_TOOLTIP_FORMATTER, "本日の記録はまだありません"
                     )
+                    self._scope_labels["category"] = self._scope_label("category")
                     self.category_container = ui.column().classes("w-full gap-1")
                     ui.separator()
                     ui.label("種別ごとの集計").classes("text-sm font-bold text-gray-600")
@@ -186,26 +195,34 @@ class CategorySummaryDialog(DialogMixin):
                     self.gap_pie_container, self.gap_pie_chart, self.gap_pie_empty_label = self._build_pie(
                         _GAP_TOOLTIP_FORMATTER, "GAPのあるアイテムがありません"
                     )
+                    self._scope_labels["item"] = self._scope_label("item")
                     self.item_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.group_tab).classes("p-0 gap-2"):
                     self.group_pie_container, self.group_pie_chart, self.group_pie_empty_label = self._build_pie(
                         _CATEGORY_TOOLTIP_FORMATTER, "累積のあるグループがありません"
                     )
+                    self._scope_labels["group"] = self._scope_label("group")
                     self.group_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.difficulty_tab).classes("p-0 gap-2"):
                     self.difficulty_pie_container, self.difficulty_pie_chart, self.difficulty_pie_empty_label = (
                         self._build_pie(_GAP_TOOLTIP_FORMATTER, "累積のある難易度がありません")
                     )
+                    self._scope_labels["difficulty"] = self._scope_label("difficulty")
                     self.difficulty_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.interrupt_tab).classes("p-0 gap-2"):
                     self.interrupt_pie_container, self.interrupt_pie_chart, self.interrupt_pie_empty_label = (
                         self._build_pie(_CATEGORY_TOOLTIP_FORMATTER, "本日の割り込みの記録はまだありません")
                     )
+                    self._scope_labels["interrupt"] = self._scope_label("interrupt")
                     self.interrupt_container = ui.column().classes("w-full gap-0")
                 with ui.tab_panel(self.work_tab).classes("p-0 gap-2"):
                     self.work_panel.build()
             ui.button("閉じる", on_click=self.dialog.close).props("flat").classes("self-end")
         self._built = True
+
+    def _scope_label(self, key: str) -> ui.label:
+        # タブごとに集計の範囲(今日だけ・全期間)が違うため、表の上に明示する
+        return ui.label("").classes("text-xs text-gray-500").mark(f"summary-scope-{key}")
 
     def _build_pie(self, tooltip_formatter: str, empty_text: str) -> tuple[ui.column, ui.echart, ui.label]:
         container = ui.column().classes("w-full items-center")
@@ -224,6 +241,7 @@ class CategorySummaryDialog(DialogMixin):
 
     def refresh(self) -> None:
         today = date.today()
+        self._refresh_scope_labels(today)
         category_totals = self._service.category_today_totals(today)
         self._refresh_pie(self._service.category_today_all_totals(today))
         self._refresh_items(self._service.item_gap_rows(today))
@@ -252,6 +270,18 @@ class CategorySummaryDialog(DialogMixin):
                 ui.label("-").classes("text-gray-400")
             for kind in sorted(kind_totals):
                 ui.label(f"{kind}: {format_duration(kind_totals[kind])}").classes("font-mono text-right w-full")
+
+    def _refresh_scope_labels(self, today: date) -> None:
+        day = _day_text(today)
+        texts = {
+            "category": f"{day}の実行時間",
+            "item": f"{day}の対象・実行したアイテム(累積・見積り・GAPは全期間)",
+            "group": _ALL_TIME_SCOPE,
+            "difficulty": _ALL_TIME_SCOPE,
+            "interrupt": f"{day}の割り込み",
+        }
+        for key, text in texts.items():
+            self._scope_labels[key].set_text(text)
 
     def _on_tab_change(self) -> None:
         # タブの初期値が設定される組み立て中にも呼ばれるため、部品が揃うまでは何もしない
@@ -398,8 +428,10 @@ class CategorySummaryDialog(DialogMixin):
         with ui.row().classes(f"{_ITEM_ROW_CLASSES} text-xs text-gray-500 font-bold"):
             ui.label("アイテム名").classes("col")
             ui.label("難易度").classes("w-12 text-center")
-            for label in ("本日", "累積", "見積り", "GAP"):
-                ui.label(label).classes(_ITEM_NUMBER_CLASSES)
+            today_text = f"{_day_text(date.today())}の実行時間"
+            for label, tip in (("本日", today_text), ("累積", "全期間"), ("見積り", "全期間"), ("GAP", "全期間")):
+                with ui.label(label).classes(_ITEM_NUMBER_CLASSES):
+                    ui.tooltip(tip)
 
     def _render_item_row(self, row: ItemGapRow) -> None:
         with ui.row().classes(_ITEM_ROW_CLASSES):
