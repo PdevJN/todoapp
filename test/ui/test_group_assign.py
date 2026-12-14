@@ -349,3 +349,27 @@ async def test_edit_form_create_dialog_accepts_a_path(app_user: User, app_env: A
     leaf = next(g for g in app_env.todos().groups if g.name == "設計")
     [select] = app_user.find(marker="edit-group").elements
     assert cast(Any, select).value == leaf.id
+
+
+async def test_pick_dialog_rows_are_readable_in_dark_mode_and_do_not_shrink(app_user: User, app_env: AppEnv) -> None:
+    """`グループなし`とカーソルの枠線は色をテーマ別に明示し(ダークでも読める・見える)、行は縮めずにスクロールさせる。"""
+    groups = [Group(name=f"グループ{n:02d}") for n in range(12)]
+    app_env.seed(items=[make_item("画面A")], groups=groups)
+    await app_user.open("/")
+    click_row(app_user, "画面A")
+    await press(app_user, "a")
+    await shows(app_user, "グループを選択")
+
+    [none_row] = [e for e in app_user.find(kind=ui.label, content="グループなし").elements if e.text == "グループなし"]
+    assert "group-pick-none" in none_row.classes
+    assert "bg-grey-3" not in none_row.classes
+    assert "shrink-0" in none_row.classes
+    for n in range(12):
+        [row] = app_user.find(kind=ui.label, content=f"グループ{n:02d}").elements
+        assert "shrink-0" in row.classes
+
+    # カーソルの枠線は、テーマ別に色を決めるクラス(黒固定の`ring-black`ではない)
+    app_user.find(marker="group-pick-search").trigger("keydown.down")
+    [first] = app_user.find(kind=ui.label, content="グループ00").elements
+    assert "group-pick-cursor" in first.classes
+    assert "ring-black" not in first.classes
