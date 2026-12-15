@@ -10,14 +10,13 @@ from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.group_name_check import GROUP_PATH_HINT, check_new_group_path
 from todoapp.ui.group_pick_filter import filter_group_rows
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
+from todoapp.ui.selection_ring import SELECTION_RING_CLASS, SELECTION_RING_CSS
 
-_CURSOR_CLASS = "group-pick-cursor"
-# `グループなし`の行とカーソルの枠線。ライト・ダークのどちらでも見えるよう、色を明示する(ダークは`body--dark`を起点にする)
+_CURSOR_CLASS = SELECTION_RING_CLASS
+# `グループなし`の行。ライト・ダークのどちらでも見えるよう、色を明示する(ダークは`body--dark`を起点にする)
 _DIALOG_CSS = """
 .group-pick-none { background: #eeeeee; color: #212121; }
 body.body--dark .group-pick-none { background: #3f3f46; color: #f4f4f5; }
-.group-pick-cursor { outline: 2px solid #000000; outline-offset: 1px; }
-body.body--dark .group-pick-cursor { outline-color: #ffffff; }
 """
 
 
@@ -34,6 +33,7 @@ class GroupPickDialog(DialogMixin):
 
     def build(self) -> None:
         ui.add_css(_DIALOG_CSS)
+        ui.add_css(SELECTION_RING_CSS)
         with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
             ui.label("グループを選択").classes("text-lg font-bold")
             self._count_label = ui.label("").classes("text-sm text-gray-500")

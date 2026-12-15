@@ -44,6 +44,7 @@ src/todoapp/
 │   ├── end_date_dialog.py       # 繰り返しアイテムの終了日を選ぶダイアログ(編集一覧の`終了日`列)
 │   ├── workday_dialog.py        # 稼働日の設定画面(`w`キー。曜日の既定・カレンダー・期間でまとめて設定・変更した日の一覧)
 │   ├── table_layout.py          # 表をウィンドウ幅に収めるCSS(編集一覧・カテゴリ一覧・グループ一覧)
+│   ├── selection_ring.py        # 選択中を示す枠線のCSS(カーソル・色見本。ライトは黒・ダークは白)
 │   ├── alert_sound.py           # 見積り超過の音(macOSのafplay)
 │   ├── edit_dialog.py           # アイテム編集フォーム
 │   ├── record_edit_dialog.py    # 記録編集フォーム

@@ -9,8 +9,9 @@ from todoapp.domain.models import UNCATEGORIZED_NAME, TodoItem, group_path_text,
 from todoapp.domain.service import TodoService
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
+from todoapp.ui.selection_ring import SELECTION_RING_CLASS, SELECTION_RING_CSS
 
-_CURSOR_CLASS = "ring-2 ring-offset-1 ring-black"
+_CURSOR_CLASS = SELECTION_RING_CLASS
 # 予定タスクの行。ライト・ダークのどちらでも枠線と文字が読めるよう、色を明示する(ダークは`body--dark`を起点にする)
 _ITEM_CSS = """
 .interrupt-item { border: 1px solid #9e9e9e; background: #fafafa; color: #212121; }
@@ -48,6 +49,7 @@ class InterruptDialog(DialogMixin):
 
     def build(self) -> None:
         ui.add_css(_ITEM_CSS)
+        ui.add_css(SELECTION_RING_CSS)
         with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
             ui.label("割り込みの割り振り").classes("text-lg font-bold")
             self._info = ui.label("").classes("text-sm text-gray-500")

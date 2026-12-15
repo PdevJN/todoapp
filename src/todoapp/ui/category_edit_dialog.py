@@ -15,6 +15,7 @@ from todoapp.domain.models import (
 from todoapp.domain.service import TodoService
 from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
+from todoapp.ui.selection_ring import SELECTION_RING_CLASS, SELECTION_RING_CSS
 
 
 class CategoryEditDialog(DialogMixin):
@@ -32,6 +33,7 @@ class CategoryEditDialog(DialogMixin):
         self._color_swatches: dict[str, ui.button] = {}
 
     def build(self) -> None:
+        ui.add_css(SELECTION_RING_CSS)
         with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
             ui.label("カテゴリの編集").classes("text-lg font-bold")
             with ui.row().classes("items-center gap-2"):
@@ -72,9 +74,9 @@ class CategoryEditDialog(DialogMixin):
         self._color_badge.props(f"color={color}")
         for swatch_color, swatch in self._color_swatches.items():
             if swatch_color == color:
-                swatch.classes(add="ring-2 ring-offset-1 ring-black")
+                swatch.classes(add=SELECTION_RING_CLASS)
             else:
-                swatch.classes(remove="ring-2 ring-offset-1 ring-black")
+                swatch.classes(remove=SELECTION_RING_CLASS)
 
     def _save(self) -> None:
         if self._category_id is None:
