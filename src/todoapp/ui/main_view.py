@@ -8,31 +8,15 @@ from nicegui.elements.dark_mode import DarkMode
 from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, divider_rgb, divider_text_color, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, required_break_seconds, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, required_break_seconds, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
+from todoapp.ui.divider_style import DIVIDER_CLASS, DIVIDER_CSS, divider_style
 from todoapp.ui.app_state import AppState
 from todoapp.ui.formatting import DONE_FILTER_LABELS, DONE_TEXT_CLASSES, SCHEDULE_LABELS, SKIPPED_TEXT_CLASSES, carried_badge_text, format_duration, format_estimate, format_group_tooltip, format_projected_end, format_weekday, format_work_balance, schedule_label, schedule_tip
 from todoapp.ui.item_links import build_link_entries, render_link_button
 from todoapp.ui.js_handlers import IME_SAFE_ENTER_HANDLER
-
-# 区切り行(背景色つき)は、選んだ色をライトでは明るめ・ダークでは暗めの半透明にし、文字色もテーマに合わせる。
-# 灰色の文字・枠だけのバッジにも行の文字色を使う
-_DIVIDER_CSS = """
-.todo-divider { background-color: rgba(var(--divider-rgb), 0.6); color: var(--divider-text-light); }
-body.body--dark .todo-divider {
-    background-color: rgba(var(--divider-rgb), 0.85);
-    color: var(--divider-text-dark);
-    outline: 1px solid rgba(255, 255, 255, 0.35);
-}
-/* ダークの選択色(main.pyの`body.body--dark .bg-blue-50`、!important)が区切りの色を青で上書きしないよう、区切りの色を保つ。
-   選択は背景ではなく、明るい青の太い枠で示す(1pxの枠(primary)は薄い白枠に紛れるため) */
-body.body--dark .todo-divider.bg-blue-50 { background-color: rgba(var(--divider-rgb), 0.85) !important; }
-body.body--dark .todo-divider.border-primary { outline: 2px solid #90caf9; outline-offset: 1px; }
-.todo-divider > .text-gray-400, .todo-divider > .text-gray-500, .todo-divider > .text-gray-600,
-.todo-divider > .text-primary, .todo-divider .q-badge--outline { color: inherit !important; }
-"""
 
 _THEME_ACTIVE_COLOR = "primary"
 _THEME_INACTIVE_COLOR = "grey-7"
@@ -87,7 +71,7 @@ class MainView:
         self._select_all_active = False
 
     def build(self) -> ui.column:
-        ui.add_css(_DIVIDER_CSS)
+        ui.add_css(DIVIDER_CSS)
         root = ui.column().classes("w-full gap-2 p-4")
         with root:
             # position: absoluteだとrootの高さ(コンテンツ量やNiceGUI既定のページ余白の影響を
@@ -518,12 +502,8 @@ class MainView:
         with ui.row().classes(classes) as row:
             self._row_elements[item.id] = row
             if item.divider_color is not None:
-                # 区切りは選んだ色を半透明の背景にする。濃さと文字色はテーマ別に_DIVIDER_CSSで切り替える
-                row.classes("todo-divider").style(
-                    f"--divider-rgb: {divider_rgb(item.divider_color)};"
-                    f" --divider-text-light: {divider_text_color(item.divider_color, 0.6)};"
-                    f" --divider-text-dark: {divider_text_color(item.divider_color, 0.85, (30, 30, 30))}"
-                )
+                # 区切りは選んだ色を半透明の背景にする。濃さと文字色はテーマ別にDIVIDER_CSSで切り替える
+                row.classes(DIVIDER_CLASS).style(divider_style(item.divider_color))
             row.on("click", lambda e, i=item.id: self._on_row_click(i, e), args=["ctrlKey", "metaKey", "shiftKey"])
             row.on("dblclick", lambda i=item.id: self._toggle(i))
             if not divider:
