@@ -371,5 +371,5 @@ async def test_pick_dialog_rows_are_readable_in_dark_mode_and_do_not_shrink(app_
     # カーソルの枠線は、テーマ別に色を決めるクラス(黒固定の`ring-black`ではない)
     app_user.find(marker="group-pick-search").trigger("keydown.down")
     [first] = app_user.find(kind=ui.label, content="グループ00").elements
-    assert "group-pick-cursor" in first.classes
+    assert "selection-ring" in first.classes
     assert "ring-black" not in first.classes
