@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
+from todoapp.domain.estimate_suggestion import EstimateSuggestion
 from todoapp.domain.models import REPEATING_SCHEDULES, NthWeekday, ScheduleType, TodoItem, next_due_dates
 from todoapp.domain.service import GroupSummary
 
@@ -74,6 +75,22 @@ def format_work_balance(standard_work_hours: float, planned_seconds: float) -> t
     if balance_seconds < 0:
         return f"超過 {text}", True
     return f"残り {text}", False
+
+
+def format_suggestion(suggestion: EstimateSuggestion) -> str:
+    """編集フォームの`実績からの推奨 45分(直近5回の中央値)`。1回のときは`(前回の実績)`。"""
+    count = len(suggestion.samples)
+    note = "前回の実績" if count == 1 else f"直近{count}回の中央値"
+    return f"実績からの推奨 {format_estimate(suggestion.seconds / 3600)}({note})"
+
+
+def format_suggestion_tip(suggestion: EstimateSuggestion) -> str:
+    """推奨値に使った日と実績を、新しい順に`12/10(水) 50分`の形で1行ずつ(実績は分に四捨五入。半分は切り上げ)。"""
+    lines = []
+    for day, seconds in suggestion.samples:
+        minutes = int(seconds + 30) // 60
+        lines.append(f"{day.strftime('%m/%d')}{format_weekday(day)} {format_estimate(minutes / 60)}")
+    return "\n".join(lines)
 
 
 def format_projected_end(now: datetime, remaining_seconds: float) -> str:
