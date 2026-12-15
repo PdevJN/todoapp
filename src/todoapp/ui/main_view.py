@@ -509,7 +509,10 @@ class MainView:
         is_running = running is not None and running.item_id == item.id
         is_selected = item.id in self._state.selected_item_ids
 
-        classes = "w-full items-center gap-3 p-2 rounded cursor-pointer border"
+        # 区切りは帯らしく上下の余白を詰め、名前と時間だけを小さめの文字で出す
+        divider = item.divider_color is not None
+        classes = "w-full items-center gap-3 rounded cursor-pointer border"
+        classes += " px-2 py-0.5 text-sm" if divider else " p-2"
         classes += " border-primary bg-blue-50" if is_selected else " border-transparent"
 
         with ui.row().classes(classes) as row:
@@ -523,22 +526,23 @@ class MainView:
                 )
             row.on("click", lambda e, i=item.id: self._on_row_click(i, e), args=["ctrlKey", "metaKey", "shiftKey"])
             row.on("dblclick", lambda i=item.id: self._toggle(i))
-            category = self._service.category_for_item(item.id)
-            expired_mark = "❗️" if category is not None and is_category_expired(category, today) else ""
-            category_label = f"{expired_mark}{category.name}" if category is not None else "未定"
-            category_color = category.color if category is not None else "grey"
-            with ui.badge(category_label).props(f"outline color={category_color}"):
-                if expired_mark and category is not None:
-                    ui.tooltip(expired_category_tooltip(category))
-            summary = self._group_summaries.get(item.group_id) if item.group_id else None
-            if summary is not None:
-                group = summary.group
-                path = [self._group_summaries[g.id] for g in group_path(self._service.groups, group.id) if g.id in self._group_summaries]
-                with ui.badge(group.name).props(f"color={group.color}").classes("ellipsis").style("max-width: 12rem"):
-                    ui.tooltip(format_group_tooltip(path)).style("white-space: pre-line")
-            if item.difficulty is not None:
-                with ui.badge(DIFFICULTY_LABELS[item.difficulty]).props(f"color={DIFFICULTY_COLORS[item.difficulty]}"):
-                    ui.tooltip(f"難易度: {DIFFICULTY_LABELS[item.difficulty]}")
+            if not divider:
+                category = self._service.category_for_item(item.id)
+                expired_mark = "❗️" if category is not None and is_category_expired(category, today) else ""
+                category_label = f"{expired_mark}{category.name}" if category is not None else "未定"
+                category_color = category.color if category is not None else "grey"
+                with ui.badge(category_label).props(f"outline color={category_color}"):
+                    if expired_mark and category is not None:
+                        ui.tooltip(expired_category_tooltip(category))
+                summary = self._group_summaries.get(item.group_id) if item.group_id else None
+                if summary is not None:
+                    group = summary.group
+                    path = [self._group_summaries[g.id] for g in group_path(self._service.groups, group.id) if g.id in self._group_summaries]
+                    with ui.badge(group.name).props(f"color={group.color}").classes("ellipsis").style("max-width: 12rem"):
+                        ui.tooltip(format_group_tooltip(path)).style("white-space: pre-line")
+                if item.difficulty is not None:
+                    with ui.badge(DIFFICULTY_LABELS[item.difficulty]).props(f"color={DIFFICULTY_COLORS[item.difficulty]}"):
+                        ui.tooltip(f"難易度: {DIFFICULTY_LABELS[item.difficulty]}")
             skipped = is_skipped(item, view_date)
             name_classes = "font-medium"
             if is_done(item, view_date):
@@ -546,17 +550,19 @@ class MainView:
             elif skipped:
                 name_classes += f" {SKIPPED_TEXT_CLASSES}"
             ui.label(item.name).classes(name_classes)
-            render_link_button(build_link_entries(item, self._service.link_templates))
+            if not divider:
+                render_link_button(build_link_entries(item, self._service.link_templates))
             if skipped:
                 ui.badge("スキップ").props("outline color=grey")
-            carried_text = carried_badge_text(item)
-            if carried_text is not None:
-                ui.badge(carried_text).props("outline color=orange")
-            # 稼働日だけ表示はバッジに付けず(表示が長くなるため)、チップで次の対象日と一緒に示す
-            with ui.badge(schedule_label(item, mark_workdays=False)).props("outline"):
-                tip = schedule_tip(item, today, self._service.is_workday)
-                if tip is not None:
-                    ui.tooltip(tip).style("white-space: pre-line")
+            if not divider:
+                carried_text = carried_badge_text(item)
+                if carried_text is not None:
+                    ui.badge(carried_text).props("outline color=orange")
+                # 稼働日だけ表示はバッジに付けず(表示が長くなるため)、チップで次の対象日と一緒に示す
+                with ui.badge(schedule_label(item, mark_workdays=False)).props("outline"):
+                    tip = schedule_tip(item, today, self._service.is_workday)
+                    if tip is not None:
+                        ui.tooltip(tip).style("white-space: pre-line")
             if is_running:
                 assert running is not None
                 label = ui.label(format_duration(running.elapsed_seconds(datetime.now())))
