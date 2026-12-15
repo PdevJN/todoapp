@@ -30,6 +30,7 @@ from todoapp.domain.models import (
 from todoapp.domain.estimate_suggestion import EstimateSuggestion
 from todoapp.domain.service import TodoService
 from todoapp.ui.dialog_base import DialogMixin
+from todoapp.ui.divider_style import DIVIDER_CLASS, DIVIDER_CSS, divider_style
 from todoapp.ui.formatting import (
     SCHEDULE_LABELS,
     WEEKDAY_NAMES,
@@ -74,6 +75,7 @@ class EditDialog(DialogMixin):
         self._suggestion: EstimateSuggestion | None = None
 
     def build(self) -> None:
+        ui.add_css(DIVIDER_CSS)  # 区切りの見本(メインパネルと同じ見た目)
         with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
             ui.label("アイテムの編集").classes("text-lg font-bold")
             # 長い名前が入力欄に収まらないよう、折り返して高さが伸びるテキストエリアにする(改行は入力させない)
@@ -81,8 +83,10 @@ class EditDialog(DialogMixin):
                 ui.textarea(label="アイテム名")
                 .props(f"autogrow rows=1 maxlength={ITEM_NAME_MAX_LENGTH}")
                 .classes("w-full")
+                .mark("edit-name")
             )
             self._name_input.on("keydown.enter.prevent", lambda: None)
+            self._name_input.on_value_change(self._update_divider_preview)
             self._schedule_select = ui.select(
                 SCHEDULE_LABELS,
                 label="スケジュール",
@@ -124,8 +128,17 @@ class EditDialog(DialogMixin):
             self._divider_switch = ui.switch("区切り(背景色で目立たせる)").mark("edit-divider")
             self._divider_switch.on_value_change(self._update_divider_visibility)
             self._divider_color_input = (
-                ui.color_input(label="区切りの色", value=DIVIDER_DEFAULT_COLOR).classes("w-full").mark("edit-divider-color")
+                ui.color_input(label="区切りの色", value=DIVIDER_DEFAULT_COLOR, preview=True)
+                .classes("w-full")
+                .mark("edit-divider-color")
             )
+            self._divider_color_input.on_value_change(self._update_divider_preview)
+            # 色コードでは想像しにくいため、メインパネルと同じ見た目の区切り行を見本に出す(入力中の名前・色)
+            self._divider_preview_color = DIVIDER_DEFAULT_COLOR
+            with ui.row().classes(f"{DIVIDER_CLASS} w-full items-center rounded px-2 py-0.5 text-sm").mark(
+                "edit-divider-preview"
+            ) as self._divider_preview:
+                self._divider_preview_name = ui.label("").classes("ellipsis").mark("edit-divider-preview-name")
             self._next_dates_label = ui.label("").classes("text-sm text-gray-600").mark("edit-next-dates")
             for changing in (self._nth_select, self._nth_weekday_select, self._anchor_input, self._end_date_input):
                 changing.on_value_change(self._update_next_dates)
@@ -246,6 +259,7 @@ class EditDialog(DialogMixin):
         self._link_editor.load(item.links, self._service.link_templates)
         self._update_anchor_visibility()
         self._update_divider_visibility()
+        self._update_divider_preview()
         self._update_work_balance()
         self.dialog.open()
 
@@ -283,9 +297,18 @@ class EditDialog(DialogMixin):
     def _update_divider_visibility(self) -> None:
         divider = bool(self._divider_switch.value)
         self._divider_color_input.set_visibility(divider)
+        self._divider_preview.set_visibility(divider)
         for element in (self._estimate_row, self._today_estimate_row, self._work_balance_label, self._difficulty_select):
             element.set_visibility(not divider)
         self._update_suggestion_visibility()
+
+    def _update_divider_preview(self) -> None:
+        """見本の行を入力中の名前・色にする。色コードとして正しくない(打ちかけ)間は、直前の正しい色のまま。"""
+        color = str(self._divider_color_input.value or "").strip().lower()
+        if validate_divider_color(color) is None:
+            self._divider_preview_color = color
+        self._divider_preview.style(divider_style(self._divider_preview_color))
+        self._divider_preview_name.set_text(str(self._name_input.value or "").strip() or "区切り")
 
     def _update_suggestion_visibility(self) -> None:
         """提案は、提案がある・区切りでない・スケジュールが未定でない、のすべてを満たすときだけ出す。"""

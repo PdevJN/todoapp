@@ -124,7 +124,7 @@ async def test_category_edit_dialog_saves_exclude_from_copy(app_user: User, app_
 
 async def test_selected_divider_row_is_marked_for_the_dark_theme_outline(app_user: User, app_env: AppEnv) -> None:
     """ダークの選択色(`bg-blue-50`の!important)が区切りの色を青で上書きしないよう区切りの色を保ち、選択は太い枠で示す。"""
-    from todoapp.ui.main_view import _DIVIDER_CSS
+    from todoapp.ui.divider_style import DIVIDER_CSS as _DIVIDER_CSS
 
     app_env.seed(items=[make_item("昼食", divider_color="#1a237e"), make_item("通常")])
     await app_user.open("/")
@@ -182,3 +182,50 @@ async def test_skipped_divider_row_keeps_the_skip_badge(app_user: User, app_env:
     await shows(app_user, "昼食")
 
     assert _row_texts(_row_of(app_user, "昼食")) == ["昼食", "スキップ"]
+
+
+def _preview(user: User) -> Any:
+    [element] = user.find(marker="edit-divider-preview").elements
+    return element
+
+
+def _preview_text(user: User) -> str:
+    [label] = user.find(marker="edit-divider-preview-name").elements
+    return str(cast(Any, label).text)
+
+
+async def test_edit_form_shows_a_preview_row_of_the_divider_color(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("昼食", divider_color="#ff9800")])
+    await _open_edit(app_user, "昼食")
+
+    preview = _preview(app_user)
+    assert "todo-divider" in preview.classes
+    assert preview._style.get("--divider-rgb") == "255, 152, 0"
+    assert _preview_text(app_user) == "昼食"
+
+    set_value(app_user, "edit-divider-color", "#80cbc4")
+    set_value(app_user, "edit-name", "移動")
+
+    assert _preview(app_user)._style.get("--divider-rgb") == "128, 203, 196"
+    assert _preview_text(app_user) == "移動"
+
+
+async def test_preview_keeps_the_last_valid_color_while_typing(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("昼食", divider_color="#ff9800")])
+    await _open_edit(app_user, "昼食")
+
+    set_value(app_user, "edit-divider-color", "#80c")
+    set_value(app_user, "edit-name", "")
+
+    assert _preview(app_user)._style.get("--divider-rgb") == "255, 152, 0"
+    assert _preview_text(app_user) == "区切り"
+
+
+async def test_preview_is_hidden_when_the_switch_is_off(app_user: User, app_env: AppEnv) -> None:
+    app_env.seed(items=[make_item("会議資料")])
+    await _open_edit(app_user, "会議資料")
+    assert not _is_visible(app_user, "edit-divider-preview")
+
+    set_value(app_user, "edit-divider", True)
+
+    assert _is_visible(app_user, "edit-divider-preview")
