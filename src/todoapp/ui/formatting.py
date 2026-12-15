@@ -85,11 +85,15 @@ def format_suggestion(suggestion: EstimateSuggestion) -> str:
 
 
 def format_suggestion_tip(suggestion: EstimateSuggestion) -> str:
-    """推奨値に使った日と実績を、新しい順に`12/10(水) 50分`の形で1行ずつ(実績は分に四捨五入。半分は切り上げ)。"""
+    """推奨値に使った日と実績を、新しい順に`12/10(水) 50分`の形で1行ずつ(実績は分に四捨五入。半分は切り上げ)。
+
+    四捨五入で0分になる(30秒未満の)日は`1分未満`と出す。
+    """
     lines = []
     for day, seconds in suggestion.samples:
         minutes = int(seconds + 30) // 60
-        lines.append(f"{day.strftime('%m/%d')}{format_weekday(day)} {format_estimate(minutes / 60)}")
+        actual = format_estimate(minutes / 60) if minutes else "1分未満"
+        lines.append(f"{day.strftime('%m/%d')}{format_weekday(day)} {actual}")
     return "\n".join(lines)
 
 

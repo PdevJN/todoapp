@@ -25,7 +25,6 @@ from todoapp.domain.models import (
     ItemLink,
     LinkTemplate,
     ScheduleType,
-    is_divider,
     TodoItem,
     ordered_groups,
     can_carry_over,
@@ -737,20 +736,26 @@ class TodoService:
         return max(estimate - self.today_total_seconds(item_id, today), 0.0)
 
     def daily_actuals_before(self, item_id: str, today: date) -> list[tuple[date, float]]:
-        """そのアイテムの記録を開始日ごとに合計し、`today`より前の日を新しい順に返す(0秒の日は含めない)。"""
+        """そのアイテムの記録を開始日ごとに合計し、`today`より前の日を新しい順に返す(0秒の日は含めない)。
+
+        0:00の分割より前に呼ばれても日を跨いだ分が前日に入らないよう、各記録は開始日の終わりまでで数える。
+        """
         now = self._clock()
         totals: dict[date, float] = {}
         for record in self._data.records:
             day = record.start_time.date()
             if record.item_id != item_id or day >= today:
                 continue
-            totals[day] = totals.get(day, 0.0) + record.elapsed_seconds(now)
+            end = min(record.end_time or now, datetime.combine(day + timedelta(days=1), time.min))
+            totals[day] = totals.get(day, 0.0) + (end - record.start_time).total_seconds()
         return sorted(((day, total) for day, total in totals.items() if total > 0), reverse=True)
 
     def today_estimate_suggestion(self, item_id: str, today: date) -> EstimateSuggestion | None:
-        """実績からの本日の見積りの推奨値。区切り・未定・存在しないアイテム・今日より前の実績が無いときは`None`。"""
-        item = next((i for i in self._data.items if i.id == item_id), None)
-        if item is None or is_divider(item) or item.schedule_type is ScheduleType.UNDECIDED:
+        """実績からの本日の見積りの推奨値。存在しないアイテム・今日より前の実績が無いときは`None`。
+
+        区切り・未定でも返す(フォームで通常に戻したときに出せるよう、隠すのは入力中の状態を見るフォーム側)。
+        """
+        if not any(i.id == item_id for i in self._data.items):
             return None
         return suggest_today_estimate(self.daily_actuals_before(item_id, today))
 
