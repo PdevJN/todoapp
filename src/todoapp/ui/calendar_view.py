@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from nicegui import ui
@@ -30,6 +30,34 @@ class CategoryMenuEntry:
     color: str
     current: bool
     tooltip: str = ""
+
+
+# 休みの日の背景を塗る範囲の、今日から前後の日数(実行記録がこの外にあれば記録の日まで広げる)
+_OFF_DAY_RANGE_DAYS = 730
+
+
+def off_day_background_events(
+    first: date, last: date, is_workday: Callable[[date], bool], holidays: Mapping[date, str]
+) -> list[dict[str, Any]]:
+    """`first`〜`last`の休みの日を塗る背景イベント。稼働日は塗らない。
+
+    色の優先は祝日(緑) → 日曜(ピンク) → 土曜(青) → それ以外の休み(グレー。冬休みなど)。
+    """
+    events: list[dict[str, Any]] = []
+    for offset in range((last - first).days + 1):
+        day = first + timedelta(days=offset)
+        if is_workday(day):
+            continue
+        if day in holidays:
+            css_class = "holiday-bg"
+        elif day.weekday() == 6:
+            css_class = "sun-bg"
+        elif day.weekday() == 5:
+            css_class = "sat-bg"
+        else:
+            css_class = "off-bg"
+        events.append({"start": day.isoformat(), "display": "background", "classNames": [css_class]})
+    return events
 
 
 def _first_day(week_start: WeekStart) -> int:
@@ -63,18 +91,15 @@ class CalendarView(DialogMixin):
         # 日本語localeでは期間タイトル(例: 2026年9月27日～10月3日)が長くなり、狭い幅で
         # 折り返すため、文字を小さくして1行に収める
         ui.add_css(".fc .fc-toolbar-title { white-space: nowrap; font-size: 1.05em; }")
-        # 土曜・日曜の列(ヘッダー・時間帯グリッドとも)を色分けする。FullCalendarは
-        # 曜日ごとにfc-day-sat/fc-day-sunクラスを自動付与するため、それを利用する。
-        # ただし当日がその曜日の場合はFullCalendar既定の「本日」強調(黄色)を優先させる
+        # 休みの日(土日祝・稼働日の設定で休みにした日)は、日付ごとの背景イベント
+        # (display: background)で塗る(off_day_background_events)。稼働日にした土日祝は塗らない。
+        # 既定の不透明度(0.3)では薄いため、専用のrgba値で塗りopacity: 1で固定する
         ui.add_css(
-            ".fc .fc-day-sat:not(.fc-day-today) { background-color: rgba(173, 216, 230, 0.35); }"
-            ".fc .fc-day-sun:not(.fc-day-today) { background-color: rgba(255, 182, 193, 0.35); }"
+            ".fc .fc-bg-event.holiday-bg { background-color: rgba(74, 222, 128, 0.55); opacity: 1; }"
+            ".fc .fc-bg-event.sat-bg { background-color: rgba(173, 216, 230, 0.35); opacity: 1; }"
+            ".fc .fc-bg-event.sun-bg { background-color: rgba(255, 182, 193, 0.35); opacity: 1; }"
+            ".fc .fc-bg-event.off-bg { background-color: rgba(158, 158, 158, 0.3); opacity: 1; }"
         )
-        # 祝日は日付ごとの背景イベント(display: background)として重ねて描画する。
-        # 土曜・日曜の背景色より上にレイヤーされるため、既定の不透明度(0.3)のままだと
-        # 下の色と混ざって薄まってしまう。祝日の緑を優先して見せたいため、不透明度を
-        # 上げた専用のrgba値で塗りつぶす(fc-bg-event既定のopacity変数は使わずopacity: 1で固定)
-        ui.add_css(".fc .fc-bg-event.holiday-bg { background-color: rgba(74, 222, 128, 0.55); opacity: 1; }")
         # ネイティブウィンドウ(main.pyのwindow_size=(620, 720))に収まるよう、
         # 他のダイアログ(最大w-[36rem])と同程度の幅に抑える
         with ui.dialog() as self.dialog, ui.card().classes("w-[36rem] gap-2"):
@@ -138,7 +163,7 @@ class CalendarView(DialogMixin):
         events = self._calendar.events
         events.clear()
         events.extend(self._build_events())
-        events.extend(self._build_holiday_events())
+        events.extend(self._build_off_day_events())
         self._calendar.update()
         self._calendar.run_method("set_holidays", self._holiday_name_map())
 
@@ -157,11 +182,12 @@ class CalendarView(DialogMixin):
         else:
             ui.notify("祝日データの取得に失敗しました。ネットワーク接続を確認してください", type="negative")
 
-    def _build_holiday_events(self) -> list[dict[str, Any]]:
-        return [
-            {"start": holiday_date.isoformat(), "display": "background", "classNames": ["holiday-bg"]}
-            for holiday_date in self._holidays
-        ]
+    def _build_off_day_events(self) -> list[dict[str, Any]]:
+        today = date.today()
+        record_days = [record.start_time.date() for record in self._service.records]
+        first = min([today - timedelta(days=_OFF_DAY_RANGE_DAYS), *record_days])
+        last = max([today + timedelta(days=_OFF_DAY_RANGE_DAYS), *record_days])
+        return off_day_background_events(first, last, self._service.is_workday, self._holidays)
 
     def _holiday_name_map(self) -> dict[str, str]:
         return {holiday_date.isoformat(): name for holiday_date, name in self._holidays.items()}
