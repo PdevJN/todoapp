@@ -476,6 +476,24 @@ class TodoService:
         record.item_name = kind or INTERRUPT_NAME
         self._save()
 
+    def rename_interrupt_kinds(self, renames: Mapping[str, str]) -> None:
+        """種類の名前の変更(元の名前→新しい名前)を記録へ一度に反映する。入れ替えても混ざらない。
+
+        記録の名前が元の種類名のままなら、名前も新しい種類名にする。未分類(`""`)は対象外。Undoの対象外。
+        """
+        changed = False
+        for record in self._data.records:
+            old = record.interrupt_kind
+            if not old or old not in renames or renames[old] == old:
+                continue
+            new = renames[old]
+            record.interrupt_kind = new
+            if record.item_name == old:
+                record.item_name = new
+            changed = True
+        if changed:
+            self._save()
+
     def assign_interrupt_to_item(self, record_id: str, item_id: str) -> None:
         """終了した割り込みを、アイテムの通常の記録へ付け替える(以後はそのアイテムの累積に入る)。Undoの対象外。"""
         record = self._find_finished_interrupt(record_id)
