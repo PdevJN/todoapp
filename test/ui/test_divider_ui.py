@@ -1,12 +1,13 @@
 """区切り行(背景色つき)の設定・表示。"""
 
+from datetime import date, timedelta
 from typing import Any, cast
 
 from nicegui import ui
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
-from test.ui.harness import AppEnv, _wait_until, click_displayed, click_row, hides, make_item, press, set_value, shows
+from test.ui.harness import AppEnv, _row_of, _wait_until, click_displayed, click_row, hides, make_item, make_record, minutes_ago, press, select_toggle, set_value, shows
 
 
 async def _open_edit(app_user: User, name: str) -> None:
@@ -137,3 +138,47 @@ async def test_selected_divider_row_is_marked_for_the_dark_theme_outline(app_use
     assert {"todo-divider", "border-primary", "bg-blue-50"} <= set(row.classes)
     assert "body.body--dark .todo-divider.bg-blue-50 { background-color: rgba(var(--divider-rgb), 0.85) !important; }" in _DIVIDER_CSS
     assert "body.body--dark .todo-divider.border-primary { outline: 2px solid" in _DIVIDER_CSS
+
+
+def _row_texts(row: ui.element) -> list[str]:
+    """行の直下の要素の文字(バッジ・ラベル)。"""
+    return [str(getattr(child, "text", "")) for child in row.default_slot.children]
+
+
+async def test_main_panel_divider_row_is_compact_with_only_name_and_total(app_user: User, app_env: AppEnv) -> None:
+    lunch = make_item("昼食", divider_color="#ffe082")
+    start = minutes_ago(30)
+    app_env.seed(items=[lunch, make_item("通常")], records=[make_record(lunch, start, start + timedelta(minutes=20))])
+
+    await app_user.open("/")
+
+    row = _row_of(app_user, "昼食")
+    texts = _row_texts(row)
+    assert texts[0] == "昼食"  # カテゴリ(未定)・スケジュール・見積りなしのバッジは出さない
+    assert len(texts) == 2 and texts[1].startswith("本日合計")
+    assert {"py-0.5", "px-2", "text-sm"} <= set(row.classes)
+    assert "p-2" not in row.classes
+    normal = _row_of(app_user, "通常")
+    assert "p-2" in normal.classes
+    assert "未定" in _row_texts(normal)  # 通常のアイテムは従来どおり
+
+
+async def test_running_divider_row_shows_the_elapsed_time(app_user: User, app_env: AppEnv) -> None:
+    lunch = make_item("昼食", divider_color="#ffe082")
+    app_env.seed(items=[lunch], records=[make_record(lunch, minutes_ago(5), None)])
+
+    await app_user.open("/")
+
+    texts = _row_texts(_row_of(app_user, "昼食"))
+    assert texts[0] == "昼食"
+    assert len(texts) == 2 and texts[1].count(":") == 2  # 経過時間(HH:MM:SS)
+
+
+async def test_skipped_divider_row_keeps_the_skip_badge(app_user: User, app_env: AppEnv) -> None:
+    # 区切りの文字色は背景に合わせて上書きされ、名前のグレーではスキップ中と分からないため、バッジは残す
+    app_env.seed(items=[make_item("昼食", divider_color="#ffe082", skip_date=date.today())])
+    await app_user.open("/")
+    select_toggle(app_user, "すべて")
+    await shows(app_user, "昼食")
+
+    assert _row_texts(_row_of(app_user, "昼食")) == ["昼食", "スキップ"]
