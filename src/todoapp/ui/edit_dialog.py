@@ -27,12 +27,15 @@ from todoapp.domain.models import (
     validate_item_name,
     validate_schedule_interval,
 )
+from todoapp.domain.estimate_suggestion import EstimateSuggestion
 from todoapp.domain.service import TodoService
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
     SCHEDULE_LABELS,
     WEEKDAY_NAMES,
     format_next_dates,
+    format_suggestion,
+    format_suggestion_tip,
     estimate_to_hours_minutes,
     format_work_balance,
     hours_minutes_to_estimate,
@@ -68,6 +71,7 @@ class EditDialog(DialogMixin):
         self._refresh_all = refresh_all
         self._item_id: str | None = None
         self._link_editor = LinkRowsEditor()
+        self._suggestion: EstimateSuggestion | None = None
 
     def build(self) -> None:
         with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
@@ -135,11 +139,21 @@ class EditDialog(DialogMixin):
             self._today_estimate_row = ui.row().classes("w-full items-center no-wrap gap-2")
             with self._today_estimate_row:
                 ui.label("本日の見積り").classes("text-gray-600")
-                self._today_estimate_hours_input = ui.number(label="時間", min=0, step=1).classes("flex-grow")
-                self._today_estimate_minutes_input = ui.number(
-                    label="分", min=0, max=59, step=1, precision=0
-                ).classes("flex-grow")
-            self._work_balance_label = ui.label("").classes("text-sm")
+                self._today_estimate_hours_input = (
+                    ui.number(label="時間", min=0, step=1).classes("flex-grow").mark("edit-today-hours")
+                )
+                self._today_estimate_minutes_input = (
+                    ui.number(label="分", min=0, max=59, step=1, precision=0)
+                    .classes("flex-grow")
+                    .mark("edit-today-minutes")
+                )
+            self._suggestion_row = ui.row().classes("w-full items-center no-wrap gap-2")
+            with self._suggestion_row:
+                self._suggestion_label = ui.label("").classes("text-sm text-gray-600").mark("edit-suggestion")
+                with self._suggestion_label:
+                    self._suggestion_tooltip = ui.tooltip("").style("white-space: pre-line")
+                ui.button("反映", on_click=self._apply_suggestion).props("flat dense").mark("edit-suggestion-apply")
+            self._work_balance_label = ui.label("").classes("text-sm").mark("edit-work-balance")
             for today_input in (self._today_estimate_hours_input, self._today_estimate_minutes_input):
                 today_input.on_value_change(self._update_work_balance)
             self._category_select = ui.select(
@@ -197,6 +211,11 @@ class EditDialog(DialogMixin):
         if item is None:
             return
         self._item_id = item_id
+        # 推奨値はフォームを開いた時点の実績で決める(開いている間は再計算しない)
+        self._suggestion = self._service.today_estimate_suggestion(item_id, date.today())
+        if self._suggestion is not None:
+            self._suggestion_label.set_text(format_suggestion(self._suggestion))
+            self._suggestion_tooltip.set_text(format_suggestion_tip(self._suggestion))
         self._name_input.value = item.name
         self._schedule_select.value = item.schedule_type.value
         self._anchor_input.value = item.anchor_date.isoformat()
@@ -266,6 +285,24 @@ class EditDialog(DialogMixin):
         self._divider_color_input.set_visibility(divider)
         for element in (self._estimate_row, self._today_estimate_row, self._work_balance_label, self._difficulty_select):
             element.set_visibility(not divider)
+        self._update_suggestion_visibility()
+
+    def _update_suggestion_visibility(self) -> None:
+        """提案は、提案がある・区切りでない・スケジュールが未定でない、のすべてを満たすときだけ出す。"""
+        visible = (
+            self._suggestion is not None
+            and not self._divider_switch.value
+            and self._schedule_select.value != ScheduleType.UNDECIDED.value
+        )
+        self._suggestion_row.set_visibility(visible)
+
+    def _apply_suggestion(self) -> None:
+        """推奨値を本日の見積りの時間・分へ入れる(保存はしない。残り時間のラベルは入力欄の変更で再計算される)。"""
+        if self._suggestion is None:
+            return
+        hours, minutes = estimate_to_hours_minutes(self._suggestion.seconds / 3600)
+        self._today_estimate_hours_input.value = hours
+        self._today_estimate_minutes_input.value = minutes
 
     def _interval_value(self) -> int:
         return int(self._interval_input.value or 1)
@@ -289,6 +326,7 @@ class EditDialog(DialogMixin):
         self._month_mode_select.set_visibility(schedule is ScheduleType.MONTHLY)
         self._nth_row.set_visibility(nth_mode)
         self._update_next_dates()
+        self._update_suggestion_visibility()
 
     def _update_next_dates(self) -> None:
         """入力中の繰り返し設定で、次の対象日(直近3件)を表示する。毎日・間隔1(稼働日だけ表示でない)や当日・未定では出さない。"""

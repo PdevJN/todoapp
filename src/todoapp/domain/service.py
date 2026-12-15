@@ -25,6 +25,7 @@ from todoapp.domain.models import (
     ItemLink,
     LinkTemplate,
     ScheduleType,
+    is_divider,
     TodoItem,
     ordered_groups,
     can_carry_over,
@@ -40,6 +41,7 @@ from todoapp.domain.models import (
     resolve_link_url,
     today_estimate_seconds,
 )
+from todoapp.domain.estimate_suggestion import EstimateSuggestion, suggest_today_estimate
 from todoapp.domain.undo import Snapshot, UndoHistory
 from todoapp.domain.work_summary import WorkSummary, build_work_summary, is_workday, next_workday
 
@@ -733,6 +735,24 @@ class TodoService:
         if estimate is None:
             return None
         return max(estimate - self.today_total_seconds(item_id, today), 0.0)
+
+    def daily_actuals_before(self, item_id: str, today: date) -> list[tuple[date, float]]:
+        """そのアイテムの記録を開始日ごとに合計し、`today`より前の日を新しい順に返す(0秒の日は含めない)。"""
+        now = self._clock()
+        totals: dict[date, float] = {}
+        for record in self._data.records:
+            day = record.start_time.date()
+            if record.item_id != item_id or day >= today:
+                continue
+            totals[day] = totals.get(day, 0.0) + record.elapsed_seconds(now)
+        return sorted(((day, total) for day, total in totals.items() if total > 0), reverse=True)
+
+    def today_estimate_suggestion(self, item_id: str, today: date) -> EstimateSuggestion | None:
+        """実績からの本日の見積りの推奨値。区切り・未定・存在しないアイテム・今日より前の実績が無いときは`None`。"""
+        item = next((i for i in self._data.items if i.id == item_id), None)
+        if item is None or is_divider(item) or item.schedule_type is ScheduleType.UNDECIDED:
+            return None
+        return suggest_today_estimate(self.daily_actuals_before(item_id, today))
 
     def today_estimate_total_seconds(self, today: date, exclude_item_id: str | None = None) -> int:
         """本日の実行対象アイテムの、有効な限定見積り(完了済みも含む。スキップ中は除く)の合計。編集中のアイテムは除外できる。"""
