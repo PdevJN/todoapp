@@ -105,21 +105,34 @@ def test_no_suggestion_without_actuals() -> None:
     assert service.today_estimate_suggestion(item.id, TODAY) is None
 
 
-def test_no_suggestion_for_a_divider() -> None:
+def test_divider_and_undecided_items_still_get_a_suggestion() -> None:
+    """区切り・未定で保存済みでも、フォームで通常に戻せば出せるよう推奨値は返す(隠すのはフォーム側)。"""
     service, _, _ = _service()
-    item = service.add_item("昼食", ScheduleType.DAILY, _ago(10))
-    _record(service, item, _ago(1), time(12), 60)
-    service.set_item_divider(item.id, "#ff9800")
+    divider = service.add_item("昼食", ScheduleType.DAILY, _ago(10))
+    _record(service, divider, _ago(1), time(12), 60)
+    service.set_item_divider(divider.id, "#ff9800")
+    undecided = service.add_item("いつか", ScheduleType.UNDECIDED, _ago(10))
+    _record(service, undecided, _ago(1), time(9), 30)
 
-    assert service.today_estimate_suggestion(item.id, TODAY) is None
+    assert service.today_estimate_suggestion(divider.id, TODAY) is not None
+    assert service.today_estimate_suggestion(undecided.id, TODAY) is not None
 
 
-def test_no_suggestion_for_an_undecided_item() -> None:
+def test_no_suggestion_for_a_missing_item() -> None:
     service, _, _ = _service()
-    item = service.add_item("いつか", ScheduleType.UNDECIDED, _ago(10))
-    _record(service, item, _ago(1), time(9), 30)
 
-    assert service.today_estimate_suggestion(item.id, TODAY) is None
+    assert service.today_estimate_suggestion("missing", TODAY) is None
+
+
+def test_running_record_across_midnight_counts_only_until_midnight() -> None:
+    service, _, clock = _service()  # 時計は TODAY 9:00
+    item = service.add_item("夜間作業", ScheduleType.DAILY, _ago(10))
+    # 0:00の分割がまだ走っていない、前日23:30開始の実行中の記録
+    service.records.append(
+        ExecutionRecord(item_id=item.id, item_name=item.name, start_time=datetime.combine(_ago(1), time(23, 30)))
+    )
+
+    assert service.daily_actuals_before(item.id, TODAY) == [(_ago(1), 30 * M)]
 
 
 def test_one_time_item_carried_over_gets_a_suggestion() -> None:

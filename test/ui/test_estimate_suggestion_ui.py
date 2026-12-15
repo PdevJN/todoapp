@@ -89,6 +89,17 @@ async def test_divider_switch_hides_and_restores_the_row(app_user: User, app_env
     assert _is_shown(app_user, "edit-suggestion")
 
 
+async def test_saved_divider_shows_the_row_after_turning_the_switch_off(app_user: User, app_env: AppEnv) -> None:
+    item = make_item("メール確認", ScheduleType.DAILY, divider_color="#ff9800")
+    app_env.seed(items=[item], records=[_past_record(item, 1, 30)])
+    await _open_edit(app_user, "メール確認")
+    assert not _is_shown(app_user, "edit-suggestion")
+
+    set_value(app_user, "edit-divider", False)
+
+    assert _is_shown(app_user, "edit-suggestion")
+
+
 async def test_undecided_schedule_hides_and_restores_the_row(app_user: User, app_env: AppEnv) -> None:
     item = make_item("メール確認", ScheduleType.DAILY)
     app_env.seed(items=[item], records=[_past_record(item, 1, 30)])

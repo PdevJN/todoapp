@@ -41,3 +41,7 @@ def test_tip_lists_each_day_newest_first() -> None:
 )
 def test_tip_rounds_each_actual_to_minutes(seconds: float, text: str) -> None:
     assert format_suggestion_tip(EstimateSuggestion(45 * M, [(DAY, seconds)])) == f"12/09(水) {text}"
+
+
+def test_tip_shows_under_a_minute_instead_of_zero() -> None:
+    assert format_suggestion_tip(EstimateSuggestion(5 * M, [(DAY, 29)])) == "12/09(水) 1分未満"
