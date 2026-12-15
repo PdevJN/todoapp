@@ -38,9 +38,10 @@ class CarryOverDialog(DialogMixin):
                 ui.button("キャンセル", on_click=self.dialog.close).props("flat")
                 ui.button("繰越", on_click=self._confirm).mark("carry-over-confirm")
 
-    def open_for(self, count: int) -> None:
+    def open_for(self, count: int, initial: date) -> None:
+        """`initial`(次の稼働日)を初期値にして開く。"""
         self._title.set_text(f"繰越先を選択({count}件)")
-        self._set_days_and_date(1)
+        self._set_days_and_date((initial - date.today()).days)
         self.dialog.open()
 
     def _set_days_and_date(self, days: int) -> None:

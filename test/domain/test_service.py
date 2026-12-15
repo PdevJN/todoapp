@@ -1483,6 +1483,49 @@ def test_carry_over_from_past_anchor_moves_to_today() -> None:
     assert item.carried_from == date(2026, 8, 28)
 
 
+def test_carry_over_from_friday_moves_to_monday() -> None:
+    service, _, _ = _service()
+    friday = date(2026, 8, 28)
+    item = service.add_item("資料作成", ScheduleType.ONE_TIME, friday, estimate_hours=2.0)
+
+    service.carry_over([item.id], friday)
+
+    assert item.anchor_date == date(2026, 8, 31)
+
+
+def test_carry_over_skips_days_off_and_holidays() -> None:
+    service, _, _ = _service()
+    friday = date(2026, 8, 28)
+    service.set_workday(date(2026, 8, 31), False)  # 月曜を休みに
+    service.set_holidays({date(2026, 9, 1): "祝日"})  # 火曜は祝日
+    item = service.add_item("資料作成", ScheduleType.ONE_TIME, friday, estimate_hours=2.0)
+
+    service.carry_over([item.id], friday)
+
+    assert item.anchor_date == date(2026, 9, 2)
+
+
+def test_carry_over_from_past_anchor_moves_to_today_even_on_a_day_off() -> None:
+    service, _, _ = _service()
+    sunday = date(2026, 8, 30)
+    item = service.add_item("資料作成", ScheduleType.ONE_TIME, date(2026, 8, 28), estimate_hours=2.0)
+
+    service.carry_over([item.id], sunday)
+
+    assert item.anchor_date == sunday
+
+
+def test_carry_over_falls_back_to_tomorrow_when_no_workday_within_a_year() -> None:
+    service, _, _ = _service()
+    friday = date(2026, 8, 28)
+    service.set_workday_range(date(2026, 8, 29), date(2027, 9, 30), False)
+    item = service.add_item("資料作成", ScheduleType.ONE_TIME, friday, estimate_hours=2.0)
+
+    service.carry_over([item.id], friday)
+
+    assert item.anchor_date == date(2026, 8, 29)
+
+
 def test_carry_over_keeps_the_first_carried_from() -> None:
     service, _, _ = _service()
     item = service.add_item("資料作成", ScheduleType.ONE_TIME, date(2026, 8, 28), estimate_hours=2.0)

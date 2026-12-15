@@ -386,9 +386,10 @@ def test_can_carry_over_is_false_for_future_anchor_and_true_for_past_anchor() ->
     assert can_carry_over(_carry_item(anchor_date=_TODAY - timedelta(days=1)), _TODAY, 600) is True
 
 
-def test_carry_over_target_is_today_for_past_anchor_and_tomorrow_for_today_anchor() -> None:
-    assert carry_over_target(_carry_item(anchor_date=_TODAY - timedelta(days=3)), _TODAY) == _TODAY
-    assert carry_over_target(_carry_item(anchor_date=_TODAY), _TODAY) == _TODAY + timedelta(days=1)
+def test_carry_over_target_is_today_for_past_anchor_and_next_workday_for_today_anchor() -> None:
+    next_workday = _TODAY + timedelta(days=3)
+    assert carry_over_target(_carry_item(anchor_date=_TODAY - timedelta(days=3)), _TODAY, next_workday) == _TODAY
+    assert carry_over_target(_carry_item(anchor_date=_TODAY), _TODAY, next_workday) == next_workday
 
 
 def test_carried_from_round_trips_and_defaults_to_none_for_legacy_data() -> None:
