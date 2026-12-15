@@ -809,9 +809,9 @@ def can_carry_over(item: TodoItem, today: date, remaining_seconds: float) -> boo
     )
 
 
-def carry_over_target(item: TodoItem, today: date) -> date:
-    """繰越先の日。基準日が過去なら今日、今日なら翌日。"""
-    return today if item.anchor_date < today else today + timedelta(days=1)
+def carry_over_target(item: TodoItem, today: date, next_workday: date) -> date:
+    """繰越先の日。基準日が過去なら今日(休日でも)、今日なら`next_workday`(今日より後の最初の稼働日)。"""
+    return today if item.anchor_date < today else next_workday
 
 
 def matches_done_filter(item: TodoItem, today: date, done_filter: DoneFilter) -> bool:

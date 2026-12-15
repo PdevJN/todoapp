@@ -172,7 +172,10 @@ async def test_shift_s_on_non_repeating_item_warns_and_does_nothing(app_user: Us
 
 
 async def test_r_carries_item_to_tomorrow_with_badge_and_keeps_remaining(app_user: User, app_env: AppEnv) -> None:
-    app_env.seed(items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)])
+    # 実行する曜日に左右されないよう、翌日を稼働日にしておく
+    app_env.seed(
+        items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)], workday_overrides={TOMORROW: True}
+    )
     await app_user.open("/")
     click_row(app_user, "資料作成")
 
@@ -205,8 +208,41 @@ async def test_shift_r_carries_item_to_the_date_chosen_in_the_dialog(app_user: U
     assert item.carried_from == TODAY
 
 
+async def test_r_skips_a_day_off_tomorrow(app_user: User, app_env: AppEnv) -> None:
+    day_after = TODAY + timedelta(days=2)
+    app_env.seed(
+        items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)],
+        workday_overrides={TOMORROW: False, day_after: True},
+    )
+    await app_user.open("/")
+    click_row(app_user, "資料作成")
+
+    await press(app_user, "r")
+
+    await hides(app_user, "資料作成")
+    assert app_env.todos().items[0].anchor_date == day_after
+
+
+async def test_shift_r_dialog_starts_at_the_next_workday(app_user: User, app_env: AppEnv) -> None:
+    day_after = TODAY + timedelta(days=2)
+    app_env.seed(
+        items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)],
+        workday_overrides={TOMORROW: False, day_after: True},
+    )
+    await app_user.open("/")
+    click_row(app_user, "資料作成")
+
+    await press(app_user, "R", shift=True)
+    await shows(app_user, "繰越先を選択(1件)")
+
+    assert app_user.find(kind=ui.number, marker="carry-over-days").elements.pop().value == 2
+    assert app_user.find(kind=ui.input, marker="carry-over-date").elements.pop().value == day_after.isoformat()
+
+
 async def test_shift_r_dialog_links_days_and_date_inputs(app_user: User, app_env: AppEnv) -> None:
-    app_env.seed(items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)])
+    app_env.seed(
+        items=[make_item("資料作成", ScheduleType.ONE_TIME, estimate_hours=2.0)], workday_overrides={TOMORROW: True}
+    )
     await app_user.open("/")
     click_row(app_user, "資料作成")
 

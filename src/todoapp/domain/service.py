@@ -682,20 +682,25 @@ class TodoService:
             if item.id in ids and can_carry_over(item, today, self.remaining_seconds(item.id))
         ]
 
+    def carry_over_next_day(self, today: date) -> date:
+        """基準日が今日のアイテムの繰越先: 今日より後の最初の稼働日。1年以内に無ければ翌日。"""
+        return self.next_workday(today, 1, self._holidays) or today + timedelta(days=1)
+
     @undoable("繰越")
     def carry_over(self, item_ids: Iterable[str], today: date, target: date | None = None) -> list[str]:
         """未完了で見積りが残っている当日のアイテムを次の日へ繰り越し、繰り越したidを返す(対象外は変更しない)。
 
         `target`を指定すると、その日へ繰り越す(基準日が`target`以降のアイテムは対象外)。
-        省略すると、基準日が過去なら今日、今日なら翌日へ繰り越す。
+        省略すると、基準日が過去なら今日、今日なら次の稼働日(`carry_over_next_day()`)へ繰り越す。
         見積りと累積はそのままなので、残り時間は繰越先でも続く。実行中なら停止する(記録は残す)。
         """
         ids = set(item_ids)
         carried: list[str] = []
+        next_day = self.carry_over_next_day(today)
         for item in self._data.items:
             if item.id not in ids or not can_carry_over(item, today, self.remaining_seconds(item.id)):
                 continue
-            destination = carry_over_target(item, today) if target is None else target
+            destination = carry_over_target(item, today, next_day) if target is None else target
             if destination <= item.anchor_date:
                 continue
             if item.carried_from is None:

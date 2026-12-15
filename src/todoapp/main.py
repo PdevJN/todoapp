@@ -383,7 +383,7 @@ def build_app_ui(
         if not candidates:
             ui.notify(_NOTHING_TO_CARRY_OVER_MESSAGE, type="warning")
             return
-        carry_over_dialog.open_for(len(candidates))
+        carry_over_dialog.open_for(len(candidates), service.carry_over_next_day(date.today()))
 
     settings_dialog = SettingsDialog(
         lambda: config.standard_work_hours,
