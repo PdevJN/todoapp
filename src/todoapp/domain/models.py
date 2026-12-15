@@ -35,6 +35,8 @@ UNCATEGORIZED_NAME = "未定"
 DEFAULT_INTERRUPT_KINDS = ("会議", "仕事", "調整", "会話")
 INTERRUPT_NAME = "割り込み"  # 割り込みの記録の名前(種類を付ける前)
 INTERRUPT_UNCLASSIFIED_LABEL = "未分類"  # 種類を付けていない割り込みの表示名
+INTERRUPT_KIND_MAX_LENGTH = 20
+INTERRUPT_KINDS_MAX_COUNT = 10  # 割り振りダイアログのボタンが並びきる数
 MANUAL_ITEM_ID_PREFIX = "manual:"  # 手動記録の`item_id`の接頭辞(アイテムを持たない記録の合成キー)
 _PRJ_CODE_PATTERN = re.compile(r"[A-Za-z0-9_.\-]*")
 LINK_TEMPLATE_NAME_MAX_LENGTH = 30
@@ -394,6 +396,30 @@ def validate_category_fields(name: str | None = None, kind: str | None = None, p
             return f"{label}は{limit}文字以内で入力してください"
     if prj_code is not None and not _PRJ_CODE_PATTERN.fullmatch(prj_code):
         return "PRJコードは半角英数字と - _ . のみ使えます"
+    return None
+
+
+def validate_interrupt_kinds(kinds: list[str]) -> str | None:
+    """割り込みの種類の一覧を検証する。問題があればその内容(表示用メッセージ)を、無ければNoneを返す。
+    呼び出し側で前後の空白を除いた値を渡す。"""
+    if not kinds:
+        return "割り込みの種類を1件以上設定してください"
+    if len(kinds) > INTERRUPT_KINDS_MAX_COUNT:
+        return f"割り込みの種類は{INTERRUPT_KINDS_MAX_COUNT}件までです"
+    for kind in kinds:
+        if not kind:
+            return "割り込みの種類の名前を入力してください"
+        if has_control_chars(kind):
+            return "割り込みの種類に制御文字は使えません"
+        if len(kind) > INTERRUPT_KIND_MAX_LENGTH:
+            return f"割り込みの種類は{INTERRUPT_KIND_MAX_LENGTH}文字以内で入力してください"
+        if kind == INTERRUPT_UNCLASSIFIED_LABEL:
+            return f"「{INTERRUPT_UNCLASSIFIED_LABEL}」は割り込みの種類の名前に使えません"
+    seen: set[str] = set()
+    for kind in kinds:
+        if kind in seen:
+            return f"割り込みの種類「{kind}」が重複しています"
+        seen.add(kind)
     return None
 
 

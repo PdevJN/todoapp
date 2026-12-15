@@ -103,7 +103,11 @@ def build_app_ui(
         suspend_detection: bool,
         over_estimate_sound: bool,
         nearby_task_minutes: int,
+        interrupt_kinds: list[str],
+        interrupt_kind_renames: dict[str, str],
     ) -> None:
+        service.rename_interrupt_kinds(interrupt_kind_renames)
+        config.interrupt_kinds = interrupt_kinds
         config.standard_work_hours = hours
         config.overtime_target_hours = overtime_target
         config.suspend_detection = suspend_detection
@@ -391,6 +395,7 @@ def build_app_ui(
         lambda: config.suspend_detection,
         lambda: config.over_estimate_sound,
         lambda: config.nearby_task_minutes,
+        lambda: config.interrupt_kinds,
         _on_settings_save,
     )
     record_timeline_dialog = RecordTimelineDialog(service, refresh_all=refresh_all)

@@ -1,17 +1,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from nicegui import ui
 
+from todoapp.domain.models import INTERRUPT_KIND_MAX_LENGTH, INTERRUPT_KINDS_MAX_COUNT, validate_interrupt_kinds
 from todoapp.repository.config_repository import MAX_NEARBY_TASK_MINUTES, MAX_OVERTIME_TARGET_HOURS
 from todoapp.ui.dialog_base import DialogMixin
 
 _MAX_WORK_HOURS = 24.0
 
 
+@dataclass
+class _KindRow:
+    """割り込みの種類の1行。`original`は開いたときの名前(追加した行は`None`)で、名前の変更を記録へ反映するのに使う。"""
+
+    original: str | None
+    value: str
+
+
 class SettingsDialog(DialogMixin):
-    """アプリの設定ダイアログ。設定項目は`標準労働時間`・`残業時間の目標`・`スリープ検知`・`見積り超過の音`・`前後のタスクの表示範囲`。"""
+    """アプリの設定ダイアログ。設定項目は`標準労働時間`・`残業時間の目標`・`スリープ検知`・`見積り超過の音`・
+    `前後のタスクの表示範囲`・`割り込みの種類`。"""
 
     def __init__(
         self,
@@ -20,14 +31,17 @@ class SettingsDialog(DialogMixin):
         get_suspend_detection: Callable[[], bool],
         get_over_estimate_sound: Callable[[], bool],
         get_nearby_task_minutes: Callable[[], int],
-        on_save: Callable[[float, float, bool, bool, int], None],
+        get_interrupt_kinds: Callable[[], list[str]],
+        on_save: Callable[[float, float, bool, bool, int, list[str], dict[str, str]], None],
     ) -> None:
         self._get_standard_work_hours = get_standard_work_hours
         self._get_overtime_target_hours = get_overtime_target_hours
         self._get_suspend_detection = get_suspend_detection
         self._get_over_estimate_sound = get_over_estimate_sound
         self._get_nearby_task_minutes = get_nearby_task_minutes
+        self._get_interrupt_kinds = get_interrupt_kinds
         self._on_save = on_save
+        self._kind_rows: list[_KindRow] = []
 
     def build(self) -> None:
         with ui.dialog() as self.dialog, ui.card().classes("w-80 gap-2"):
@@ -53,6 +67,17 @@ class SettingsDialog(DialogMixin):
                 .classes("w-full")
                 .mark("settings-nearby")
             )
+            ui.label("割り込みの種類").classes("text-sm font-bold text-gray-600 mt-2")
+            ui.label("並び順は割り振りのボタン・集計の順。名前を変えると、その種類の記録も揃えます").classes(
+                "text-xs text-gray-500"
+            )
+            self._kinds_column = ui.column().classes("w-full gap-0")
+            self._add_kind_button = (
+                ui.button("種類を追加", icon="add", on_click=self._add_kind)
+                .props("flat dense")
+                .classes("self-start")
+                .mark("settings-kind-add")
+            )
             with ui.row().classes("w-full justify-end mt-2 gap-2"):
                 ui.button("キャンセル", on_click=self.dialog.close).props("flat")
                 ui.button("保存", on_click=self._save)
@@ -63,7 +88,45 @@ class SettingsDialog(DialogMixin):
         self._suspend_checkbox.value = self._get_suspend_detection()
         self._sound_checkbox.value = self._get_over_estimate_sound()
         self._nearby_input.value = self._get_nearby_task_minutes()
+        self._kind_rows = [_KindRow(kind, kind) for kind in self._get_interrupt_kinds()]
+        self._render_kinds()
         self.dialog.open()
+
+    def _render_kinds(self) -> None:
+        self._kinds_column.clear()
+        last = len(self._kind_rows) - 1
+        with self._kinds_column:
+            for index, row in enumerate(self._kind_rows):
+                with ui.row().classes("w-full items-center no-wrap gap-0"):
+                    ui.input(
+                        value=row.value, on_change=lambda e, r=row: setattr(r, "value", e.value or "")
+                    ).props(f"dense maxlength={INTERRUPT_KIND_MAX_LENGTH}").classes("grow").mark(f"settings-kind-{index}")
+                    ui.button(icon="arrow_upward", on_click=lambda i=index: self._move_kind(i, -1)).props(
+                        f"flat dense round size=sm {'disable' if index == 0 else ''}"
+                    ).mark(f"settings-kind-up-{index}")
+                    ui.button(icon="arrow_downward", on_click=lambda i=index: self._move_kind(i, 1)).props(
+                        f"flat dense round size=sm {'disable' if index == last else ''}"
+                    ).mark(f"settings-kind-down-{index}")
+                    ui.button(icon="delete", on_click=lambda i=index: self._delete_kind(i)).props(
+                        f"flat dense round size=sm {'disable' if last == 0 else ''}"
+                    ).mark(f"settings-kind-delete-{index}").tooltip("削除(記録は名前のまま残ります)")
+        self._add_kind_button.set_enabled(len(self._kind_rows) < INTERRUPT_KINDS_MAX_COUNT)
+
+    def _add_kind(self) -> None:
+        self._kind_rows.append(_KindRow(None, ""))
+        self._render_kinds()
+
+    def _move_kind(self, index: int, step: int) -> None:
+        target = index + step
+        if 0 <= target < len(self._kind_rows):
+            rows = self._kind_rows
+            rows[index], rows[target] = rows[target], rows[index]
+            self._render_kinds()
+
+    def _delete_kind(self, index: int) -> None:
+        if len(self._kind_rows) > 1:
+            del self._kind_rows[index]
+            self._render_kinds()
 
     def _save(self) -> None:
         value = self._hours_input.value
@@ -78,11 +141,23 @@ class SettingsDialog(DialogMixin):
         if nearby is None or not 0 <= nearby <= MAX_NEARBY_TASK_MINUTES:
             ui.notify(f"前後のタスクの範囲は0以上{MAX_NEARBY_TASK_MINUTES}以下で入力してください", type="warning")
             return
+        kinds = [row.value.strip() for row in self._kind_rows]
+        error = validate_interrupt_kinds(kinds)
+        if error is not None:
+            ui.notify(error, type="warning")
+            return
+        renames = {
+            row.original: kind
+            for row, kind in zip(self._kind_rows, kinds, strict=True)
+            if row.original is not None and row.original != kind
+        }
         self._on_save(
             float(value),
             float(overtime),
             bool(self._suspend_checkbox.value),
             bool(self._sound_checkbox.value),
             int(nearby),
+            kinds,
+            renames,
         )
         self.dialog.close()
