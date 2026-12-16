@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from typing import Concatenate, NamedTuple, Protocol
@@ -399,6 +399,7 @@ class TodoService:
             item.today_estimate_hours = today_estimate_hours
             today = self._clock().date()
             item.today_estimate_date = today
+            item.today_estimate_auto = False  # 手で入れた値は、対象日でなくなっても取り消さない
             # スキップ中は稼働集計の履歴に残さない(解除したときに記録する)
             seconds = 0 if is_skipped(item, today) else round(today_estimate_hours * 3600)
             self._record_daily_estimate(item_id, today, seconds)
@@ -1123,24 +1124,39 @@ class TodoService:
         item.daily_estimate_hours = max(hours, 0.0) if allowed else 0.0
         self._save()
 
-    def apply_daily_estimates(self, today: date) -> bool:
+    def apply_daily_estimates(self, today: date, item_ids: Collection[str] | None = None) -> bool:
         """毎回の見積りを、今日の分が一度も設定されていない対象アイテムの本日の見積りへ入れる。
 
-        自動の処理のためUndoの履歴には積まない。同じ日に何度呼んでも結果は変わらない。何か入れたら`True`。
+        自動で入れた値は、今日が実行対象でなくなったら(後から取得した祝日・稼働日の設定・終了日など)取り消し、
+        対象に戻れば入れ直す。手で入れた値には触れない。`item_ids`を渡すと、そのアイテムだけを扱う。
+        自動の処理のためUndoの履歴には積まない。同じ状態で何度呼んでも結果は変わらない。何か変えたら`True`。
         """
         workday = self.is_workday(today)
         changed = False
         for item in self._data.items:
+            if item_ids is not None and item.id not in item_ids:
+                continue
+            due = is_due_today(item, today, workday)
+            if item.today_estimate_auto and item.today_estimate_date == today and not due:
+                item.today_estimate_hours = 0.0
+                item.today_estimate_date = None
+                item.today_estimate_auto = False
+                self._record_daily_estimate(item.id, today, 0)
+                changed = True
+                continue
             if (
                 item.daily_estimate_hours <= 0
+                or item.schedule_type not in REPEATING_SCHEDULES
+                or is_divider(item)
                 or item.today_estimate_date == today
-                or not is_due_today(item, today, workday)
+                or not due
                 or is_done(item, today)
                 or is_skipped(item, today)
             ):
                 continue
             item.today_estimate_hours = item.daily_estimate_hours
             item.today_estimate_date = today
+            item.today_estimate_auto = True
             self._record_daily_estimate(item.id, today, round(item.daily_estimate_hours * 3600))
             changed = True
         if changed:

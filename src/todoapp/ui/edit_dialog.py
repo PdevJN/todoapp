@@ -58,6 +58,17 @@ def _category_label(name: str, prj_code: str = "", kind: str = "", color: str = 
     return f"{name}{_CATEGORY_LABEL_SEP}{prj_code}{_CATEGORY_LABEL_SEP}{kind}{_CATEGORY_LABEL_SEP}{color}"
 
 
+
+def today_estimate_to_save(value: float, opened_value: float, opened_day: date, today: date) -> float | None:
+    """編集フォームで保存する本日の見積り。保存しない(今の値を保つ)ときは`None`。
+
+    同じ日のうちは、開いた時点から変えたときだけ保存する(触らずに保存して「0で解除」扱いにしないため)。
+    0:00をまたいだ場合は、開いた時点の値が前日のものなので、表示中の値を今日の分として保存する。
+    """
+    if opened_day != today or value != opened_value:
+        return value
+    return None
+
 class EditDialog(DialogMixin):
     def __init__(
         self,
@@ -74,6 +85,7 @@ class EditDialog(DialogMixin):
         self._link_editor = LinkRowsEditor()
         self._suggestion: EstimateSuggestion | None = None
         self._opened_today_estimate = 0.0  # フォームを開いた時点の本日の見積り(変えたときだけ保存する)
+        self._opened_day = date.today()  # フォームを開いた日(0:00をまたいだかを判定する)
 
     def build(self) -> None:
         ui.add_css(DIVIDER_CSS)  # 区切りの見本(メインパネルと同じ見た目)
@@ -255,6 +267,7 @@ class EditDialog(DialogMixin):
         self._today_estimate_minutes_input.value = today_minutes
         # 本日の見積りは、開いた時点の値から変えたときだけ保存する(触らずに保存して「0で解除」扱いにしないため)
         self._opened_today_estimate = hours_minutes_to_estimate(today_hours, today_minutes)
+        self._opened_day = date.today()
         daily_hours, daily_minutes = estimate_to_hours_minutes(item.daily_estimate_hours)
         self._daily_estimate_hours_input.value = daily_hours
         self._daily_estimate_minutes_input.value = daily_minutes
@@ -491,8 +504,9 @@ class EditDialog(DialogMixin):
                 estimate_hours=hours_minutes_to_estimate(
                     float(self._estimate_hours_input.value or 0), float(self._estimate_minutes_input.value or 0)
                 ),
-                # 開いた時点から変えたときだけ反映する
-                today_estimate_hours=today_estimate if today_estimate != self._opened_today_estimate else None,
+                today_estimate_hours=today_estimate_to_save(
+                    today_estimate, self._opened_today_estimate, self._opened_day, date.today()
+                ),
             )
             self._service.set_item_recurrence(self._item_id, interval, nth_weekday)
             self._service.set_item_workdays_only(self._item_id, bool(self._workdays_only_switch.value))
@@ -503,8 +517,8 @@ class EditDialog(DialogMixin):
             self._service.set_item_divider(self._item_id, divider_color)
             self._service.set_item_links(self._item_id, links)
             self._service.set_item_daily_estimate(self._item_id, daily_estimate)
-            # 今日の分が未設定なら、今日にも入れる
-            self._service.apply_daily_estimates(date.today())
+            # 今日の分が未設定なら、今日にも入れる(編集中のアイテムだけ。他のアイテムの自動の分をこの保存のUndoに含めない)
+            self._service.apply_daily_estimates(date.today(), item_ids={self._item_id})
         self.dialog.close()
         self._refresh_all()
 

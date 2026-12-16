@@ -321,7 +321,8 @@ class MainView:
 
     def _tick(self) -> None:
         self._watch_running()
-        # 0:00の日付変更・別の画面からの変更・Undoで消えた分を拾う
+        # 0:00の日付変更・Undoで消えた分・祝日や稼働日の設定の変更を拾う(サービスは全画面で共有するため、
+        # 別の画面のUndoなどで変わった分は、先に拾った画面だけが再描画される)
         if self._service.apply_daily_estimates(date.today()):
             self._refresh_all()
         self._update_running_indicator()

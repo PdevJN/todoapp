@@ -603,6 +603,7 @@ class TodoItem:
     today_estimate_hours: float = 0.0  # 本日だけの限定見積り。有効かどうかはtoday_estimate_seconds()で判定する
     today_estimate_date: date | None = None  # 限定見積りを設定した日(0で解除した日も残す)
     daily_estimate_hours: float = 0.0  # 毎回の見積り(繰り返しのみ)。対象日ごとに本日の見積りへ入れる。0より大きいときだけ保存する
+    today_estimate_auto: bool = False  # 本日の見積りが毎回の見積りから自動で入ったものか(対象日でなくなったら取り消すため)。Trueのときだけ保存する
     category_id: str | None = None
     group_id: str | None = None  # 所属するグループ(1つだけ。未設定はグループなし)
     done_date: date | None = None  # 完了した日(最後に完了にした日)。判定はis_done()を使う
@@ -644,6 +645,8 @@ class TodoItem:
             data["nth_weekday"] = self.nth_weekday.to_dict()
         if self.daily_estimate_hours > 0:
             data["daily_estimate_hours"] = self.daily_estimate_hours
+        if self.today_estimate_auto:
+            data["today_estimate_auto"] = True
         if self.workdays_only:
             data["workdays_only"] = True
         return data
@@ -664,6 +667,7 @@ class TodoItem:
             today_estimate_hours=data.get("today_estimate_hours", 0.0),
             today_estimate_date=date.fromisoformat(today_estimate_date) if today_estimate_date else None,
             daily_estimate_hours=_parse_daily_estimate(data.get("daily_estimate_hours")),
+            today_estimate_auto=data.get("today_estimate_auto") is True,
             category_id=data.get("category_id"),
             group_id=data.get("group_id"),
             done_date=date.fromisoformat(done_date) if done_date else None,

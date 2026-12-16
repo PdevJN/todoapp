@@ -244,3 +244,90 @@ def test_setting_today_estimate_while_skipped_is_not_recorded() -> None:
     assert service.estimate_history == []
     service.set_skipped([item.id], False, TODAY)
     assert service.estimate_history == [DailyEstimate(TODAY, item.id, H)]  # 解除で記録する
+
+
+# --- Minorの対処 ---------------------------------------------------------------------------
+
+
+def test_apply_ignores_non_repeating_and_dividers_even_if_the_data_has_a_value() -> None:
+    from todoapp.domain.models import TodoItem
+
+    service, _, _ = _service()
+    # 保存データを手で書き換えた場合など、通常の操作では持たない値
+    service.items.append(TodoItem("資料作成", ScheduleType.ONE_TIME, TODAY, daily_estimate_hours=1.0))
+    service.items.append(TodoItem("昼食", ScheduleType.DAILY, TODAY, daily_estimate_hours=1.0, divider_color="#ffe082"))
+
+    assert service.apply_daily_estimates(TODAY) is False
+
+
+def test_auto_value_is_withdrawn_when_today_stops_being_due() -> None:
+    service, _, _ = _service()
+    monday = TODAY + timedelta(days=1)
+    item = service.add_item("朝会", ScheduleType.DAILY, TODAY)
+    service.set_item_daily_estimate(item.id, 0.25)
+    service.set_item_workdays_only(item.id, True)
+    service.apply_daily_estimates(monday)  # 祝日データが無いため、平日として入る
+
+    service.set_holidays({monday: "祝日"})  # 後から祝日を取得した
+
+    assert service.apply_daily_estimates(monday) is True
+    assert today_estimate_seconds(item, monday) is None
+    assert service.estimate_history == []
+
+
+def test_withdrawn_auto_value_returns_when_today_is_due_again() -> None:
+    service, _, _ = _service()
+    monday = TODAY + timedelta(days=1)
+    item = service.add_item("朝会", ScheduleType.DAILY, TODAY)
+    service.set_item_daily_estimate(item.id, 0.25)
+    service.set_item_workdays_only(item.id, True)
+    service.apply_daily_estimates(monday)
+    service.set_workday(monday, False)  # 稼働日の設定で休みにした
+    service.apply_daily_estimates(monday)
+
+    service.set_workday(monday, True)  # 稼働日に戻した
+
+    assert service.apply_daily_estimates(monday) is True
+    assert today_estimate_seconds(item, monday) == 15 * 60
+
+
+def test_manual_value_is_not_withdrawn() -> None:
+    service, _, clock = _service()
+    clock.advance(24 * 3600)  # 月曜
+    monday = TODAY + timedelta(days=1)
+    item = service.add_item("朝会", ScheduleType.DAILY, TODAY)
+    service.set_item_daily_estimate(item.id, 0.25)
+    service.set_item_workdays_only(item.id, True)
+    service.edit_item(item.id, today_estimate_hours=1.0)  # 手で入れた
+
+    service.set_holidays({monday: "祝日"})
+
+    assert service.apply_daily_estimates(monday) is False
+    assert today_estimate_seconds(item, monday) == H
+
+
+def test_auto_flag_is_saved_only_when_set() -> None:
+    from todoapp.domain.models import TodoItem
+
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    assert "today_estimate_auto" not in item.to_dict()
+    service.set_item_daily_estimate(item.id, 0.5)
+    service.apply_daily_estimates(TODAY)
+
+    assert item.to_dict()["today_estimate_auto"] is True
+    assert TodoItem.from_dict(item.to_dict()).today_estimate_auto is True
+
+
+def test_apply_can_be_limited_to_some_items() -> None:
+    service, _, _ = _service()
+    editing = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    other = service.add_item("日報", ScheduleType.DAILY, TODAY)
+    service.set_item_daily_estimate(other.id, 0.5)
+
+    with service.undo_group("アイテムを編集"):
+        service.set_item_daily_estimate(editing.id, 0.5)
+        service.apply_daily_estimates(TODAY, item_ids={editing.id})
+
+    assert today_estimate_seconds(editing, TODAY) == 30 * 60
+    assert today_estimate_seconds(other, TODAY) is None  # 編集の保存のUndoに、他のアイテムの自動の分を含めない
