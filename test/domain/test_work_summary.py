@@ -6,8 +6,10 @@ import pytest
 from todoapp.domain.work_summary import (
     MAX_PERIOD_DAYS,
     MonthRow,
+    WorkDayRow,
     WorkSummary,
     build_work_summary,
+    day_overtime_seconds,
     is_workday,
     month_bounds,
     monthly_breakdown,
@@ -16,6 +18,8 @@ from todoapp.domain.work_summary import (
     recent_complete_months,
     recent_months_stats,
     validate_period,
+    week_bounds,
+    weekly_overtime_target_seconds,
 )
 
 STANDARD = 8 * 3600
@@ -277,3 +281,42 @@ def test_next_workday_returns_none_when_no_workday_within_a_year() -> None:
 
     assert next_workday(MON, 1, overrides, {}) is None
     assert next_workday(MON, -1, overrides, {}) is None
+
+
+# --- 週 ---------------------------------------------------------------------------------------
+
+SUN = MON - timedelta(days=1)
+
+
+@pytest.mark.parametrize("day", [MON, MON + timedelta(days=3), MON + timedelta(days=6)])
+def test_week_bounds_monday_start(day: date) -> None:
+    assert week_bounds(day, first_weekday=0) == (MON, MON + timedelta(days=6))
+
+
+@pytest.mark.parametrize("day", [SUN, MON, SUN + timedelta(days=6)])
+def test_week_bounds_sunday_start(day: date) -> None:
+    assert week_bounds(day, first_weekday=6) == (SUN, SUN + timedelta(days=6))
+
+
+def test_week_bounds_can_cross_months() -> None:
+    assert week_bounds(date(2026, 10, 1), first_weekday=0) == (date(2026, 9, 28), date(2026, 10, 4))
+
+
+def test_weekly_target_is_the_monthly_target_per_workday_times_week_workdays() -> None:
+    assert weekly_overtime_target_seconds(20.0, month_workday_count=20, week_workday_count=5) == 5 * 3600
+
+
+def test_weekly_target_is_none_when_the_month_has_no_workday() -> None:
+    assert weekly_overtime_target_seconds(20.0, month_workday_count=0, week_workday_count=0) is None
+
+
+def test_day_overtime_on_a_workday_subtracts_the_standard() -> None:
+    assert day_overtime_seconds(WorkDayRow(MON, True, None, 9 * 3600.0), STANDARD, today=MON) == 3600.0
+
+
+def test_day_overtime_on_a_day_off_is_the_actual() -> None:
+    assert day_overtime_seconds(WorkDayRow(SUN, False, None, 600.0), STANDARD, today=MON) == 600.0
+
+
+def test_day_overtime_is_none_for_future_days() -> None:
+    assert day_overtime_seconds(WorkDayRow(MON + timedelta(days=1), True, None, 0.0), STANDARD, today=MON) is None

@@ -184,6 +184,28 @@ def monthly_breakdown(summary: WorkSummary) -> list[MonthRow]:
     return result
 
 
+def week_bounds(day: date, first_weekday: int) -> tuple[date, date]:
+    """`day`を含む週の初日と最終日。`first_weekday`は週の始まりの曜日(`date.weekday()`の番号。月曜=0・日曜=6)。"""
+    start = day - timedelta(days=(day.weekday() - first_weekday) % 7)
+    return start, start + timedelta(days=6)
+
+
+def weekly_overtime_target_seconds(
+    target_hours: float, *, month_workday_count: int, week_workday_count: int
+) -> float | None:
+    """週の残業時間の目安。月の目標を、その月の稼働日数で日割りして週の稼働日数を掛ける。月に稼働日が無ければ`None`。"""
+    if month_workday_count <= 0:
+        return None
+    return target_hours * 3600 / month_workday_count * week_workday_count
+
+
+def day_overtime_seconds(row: WorkDayRow, standard_seconds: int, today: date) -> float | None:
+    """その日の残業。稼働日は実績 − 標準労働時間、休みの日は実績そのもの。今日より後の日は`None`(まだ数えない)。"""
+    if row.day > today:
+        return None
+    return row.actual_seconds - (standard_seconds if row.is_workday else 0)
+
+
 def overtime_exceeds_target(overtime_seconds: float, target_hours: float) -> bool:
     """残業時間が目標を上回ったか(秒に丸めて比べ、ちょうどは上回りにしない)。"""
     return round(overtime_seconds) > round(target_hours * 3600)
