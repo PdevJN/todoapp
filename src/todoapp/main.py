@@ -339,6 +339,7 @@ def build_app_ui(
         lambda: config.interrupt_kinds,
         open_workday_settings=workday_dialog.open,
         next_workday=lambda day, step: service.next_workday(day, step, holidays),
+        get_week_start=lambda: config.week_start,
     )
     category_pick_dialog = CategoryPickDialog(service, refresh_all=refresh_all)
     group_list_dialog = GroupListDialog(service, state, refresh_all=refresh_all)

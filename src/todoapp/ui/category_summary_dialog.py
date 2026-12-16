@@ -15,6 +15,7 @@ from todoapp.domain.models import (
     Category,
 )
 from todoapp.domain.service import DifficultySummary, GroupSummary, InterruptTotals, ItemGapRow, TodoService
+from todoapp.repository.config_repository import WeekStart
 from todoapp.ui.date_nav import DateNav
 from todoapp.ui.dialog_base import DialogMixin
 from todoapp.ui.formatting import (
@@ -173,6 +174,7 @@ class CategorySummaryDialog(DialogMixin):
         get_interrupt_kinds: Callable[[], list[str]],
         open_workday_settings: Callable[[], None],
         next_workday: Callable[[date, int], date | None],
+        get_week_start: Callable[[], WeekStart],
     ) -> None:
         self._service = service
         # カテゴリ別・アイテム別・割り込み別の表示日(開くたびに今日から。保存しない)
@@ -188,7 +190,12 @@ class CategorySummaryDialog(DialogMixin):
         self._pie_visible = dict.fromkeys(_TABS, False)
         self._collapsed_groups: set[str] = set()  # 折りたたんだグループ(開くたびに空から)
         self.work_panel = WorkSummaryPanel(
-            service, get_standard_work_hours, get_overtime_target_hours, holidays, open_workday_settings
+            service,
+            get_standard_work_hours,
+            get_overtime_target_hours,
+            holidays,
+            open_workday_settings,
+            get_week_start=get_week_start,
         )
 
     def build(self) -> None:

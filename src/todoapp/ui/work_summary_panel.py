@@ -12,20 +12,28 @@ from todoapp.domain.work_summary import (
     WorkDayRow,
     MonthRow,
     WorkSummary,
+    day_overtime_seconds,
     month_bounds,
     monthly_breakdown,
     overtime_exceeds_target,
     recent_complete_months,
     recent_months_stats,
     validate_period,
+    week_bounds,
+    weekly_overtime_target_seconds,
 )
-from todoapp.ui.formatting import format_hhmm, format_signed_hhmm
+from todoapp.repository.config_repository import WeekStart
+from todoapp.ui.formatting import format_hhmm, format_signed_hhmm, format_weekday
 
+_MODE_WEEK = "week"
 _MODE_MONTH = "month"
 _MODE_PERIOD = "period"
-_MODE_LABELS = {_MODE_MONTH: "月", _MODE_PERIOD: "期間"}
+_MODE_LABELS = {_MODE_WEEK: "週", _MODE_MONTH: "月", _MODE_PERIOD: "期間"}
 _OVER_CLASS = "text-red-600"
 _UNDER_CLASS = "text-green-600"
+_GAP_OVER_CLASS = "text-red-600"
+_GAP_UNDER_CLASS = "text-blue-600"
+_FIRST_WEEKDAY: dict[WeekStart, int] = {"monday": 0, "sunday": 6}  # date.weekday()の番号
 
 # 系列データのsecondsを`HH:MM:SS`で表示する。値の無い日(null)は行を出さない
 _CHART_TOOLTIP_FORMATTER = (
@@ -83,7 +91,7 @@ def _parse_date(value: str | None) -> date | None:
 
 
 class WorkSummaryPanel:
-    """集計画面の`稼働集計`タブ。月または指定期間の稼働日数・合計・実績・残業時間・見積りGAPと日別グラフを表示する。"""
+    """集計画面の`稼働集計`タブ。週・月・指定期間の稼働日数・合計・実績・残業時間・見積りGAPと日別グラフを表示する。"""
 
     def __init__(
         self,
@@ -92,8 +100,11 @@ class WorkSummaryPanel:
         get_overtime_target_hours: Callable[[], float],
         holidays: dict[date, str],
         open_workday_settings: Callable[[], None],
+        get_week_start: Callable[[], WeekStart],
     ) -> None:
         self._service = service
+        self._get_week_start = get_week_start  # 実行履歴カレンダーの週の始まりと共用する(描くたびに読み直す)
+        self._week_anchor = date.today()  # 表示中の週に含まれる日
         self._open_workday_settings = open_workday_settings
         self._get_standard_work_hours = get_standard_work_hours
         self._get_overtime_target_hours = get_overtime_target_hours
@@ -109,6 +120,14 @@ class WorkSummaryPanel:
             self._mode_toggle = ui.toggle(_MODE_LABELS, value=self._mode, on_change=self._on_mode_change).props(
                 "dense"
             )
+            with ui.row().classes("items-center gap-1") as self._week_row:
+                ui.button(icon="chevron_left", on_click=lambda: self._shift_week(-1)).props(
+                    "flat dense round"
+                ).mark("work-prev-week")
+                self._week_label = ui.label().classes("font-medium").mark("work-week-label")
+                ui.button(icon="chevron_right", on_click=lambda: self._shift_week(1)).props(
+                    "flat dense round"
+                ).mark("work-next-week")
             with ui.row().classes("items-center gap-1") as self._month_row:
                 ui.button(icon="chevron_left", on_click=lambda: self._shift_month(-1)).props(
                     "flat dense round"
@@ -129,6 +148,7 @@ class WorkSummaryPanel:
                 self._chart = ui.echart(work_chart_options([])).classes("w-full h-64")
                 self._chart_empty_label = ui.label("この期間の記録はありません").classes("text-gray-400 italic")
             self._summary_container = ui.column().classes("w-full gap-0")
+            self._daily_container = ui.column().classes("w-full gap-0")
             self._breakdown_container = ui.column().classes("w-full gap-0")
             self._recent_container = ui.column().classes("w-full gap-0")
             # 稼働日は専用の設定画面で変える(閉じるとrefresh_all()で集計も描き直す)
@@ -142,6 +162,7 @@ class WorkSummaryPanel:
         self._mode = _MODE_MONTH
         self._month_start = date.today().replace(day=1)
         self._period = month_bounds(self._month_start.year, self._month_start.month)
+        self._week_anchor = date.today()
         self._suppress_events = True
         try:
             self._mode_toggle.set_value(_MODE_MONTH)
@@ -153,6 +174,8 @@ class WorkSummaryPanel:
         if not self._built:
             return
         start, end = self._range()
+        self._week_row.set_visibility(self._mode == _MODE_WEEK)
+        self._week_label.set_text(f"{start.month}/{start.day}{format_weekday(start)}〜{end.month}/{end.day}{format_weekday(end)}")
         self._month_row.set_visibility(self._mode == _MODE_MONTH)
         self._period_row.set_visibility(self._mode == _MODE_PERIOD)
         self._month_label.set_text(f"{self._month_start.year}年{self._month_start.month}月")
@@ -164,11 +187,14 @@ class WorkSummaryPanel:
             self._suppress_events = False
         summary = self._service.work_summary(start, end, self._holidays, self._get_standard_work_hours())
         self._render_summary(summary)
+        self._render_daily(summary)
         self._render_breakdown(summary)
         self._render_recent_months(end)
         self._update_chart(summary)
 
     def _range(self) -> tuple[date, date]:
+        if self._mode == _MODE_WEEK:
+            return week_bounds(self._week_anchor, _FIRST_WEEKDAY[self._get_week_start()])
         if self._mode == _MODE_MONTH:
             return month_bounds(self._month_start.year, self._month_start.month)
         return self._period
@@ -177,6 +203,10 @@ class WorkSummaryPanel:
         if self._suppress_events:
             return
         self._mode = e.value
+        self.refresh()
+
+    def _shift_week(self, weeks: int) -> None:
+        self._week_anchor += timedelta(days=7 * weeks)
         self.refresh()
 
     def _shift_month(self, months: int) -> None:
@@ -204,13 +234,25 @@ class WorkSummaryPanel:
 
     def _render_summary(self, summary: WorkSummary) -> None:
         target_hours = self._get_overtime_target_hours()
-        over = overtime_exceeds_target(summary.overtime_seconds, target_hours)
         has_estimate = summary.estimate_day_count > 0
         # 終わっていない期間は、今日までの稼働日との差なので残業ではなく過不足時間として表示する
         overtime_title = "過不足時間" if summary.in_progress else "残業時間"
         if self._mode == _MODE_PERIOD:
             overtime_title += "(合計)"
-        tooltip = f"目標 {target_hours:g}時間"
+        if self._mode == _MODE_WEEK:
+            # 月の目標は1か月分のため、週の最終日の月の稼働日数で日割りして週の稼働日数を掛けた目安と比べる
+            week_target = self._weekly_target_seconds(summary, target_hours)
+            if week_target is None:
+                color_class = ""
+                tooltip = "その月に稼働日が無いため、目安と比べない"
+            else:
+                over = overtime_exceeds_target(summary.overtime_seconds, week_target / 3600)
+                color_class = _OVER_CLASS if over else _UNDER_CLASS
+                tooltip = f"週の目安 {format_hhmm(week_target)}(月の目標 {target_hours:g}時間を日割り)"
+        else:
+            over = overtime_exceeds_target(summary.overtime_seconds, target_hours)
+            color_class = _OVER_CLASS if over else _UNDER_CLASS
+            tooltip = f"目標 {target_hours:g}時間"
         if summary.in_progress:
             tooltip = f"今日までの稼働日の標準労働時間との差。{tooltip}"
         self._summary_container.clear()
@@ -221,7 +263,7 @@ class WorkSummaryPanel:
             value_label = self._summary_row(
                 overtime_title,
                 format_signed_hhmm(summary.overtime_seconds),
-                color_class=_OVER_CLASS if over else _UNDER_CLASS,
+                color_class=color_class,
                 title_marker="work-overtime-title",
             )
             value_label.mark("work-overtime")
@@ -229,6 +271,82 @@ class WorkSummaryPanel:
                 ui.tooltip(tooltip)
             self._summary_row("見積り", format_hhmm(summary.estimate_seconds) if has_estimate else "-")
             self._summary_row("見積りGAP", format_signed_hhmm(summary.gap_seconds) if has_estimate else "-")
+
+    def _weekly_target_seconds(self, summary: WorkSummary, target_hours: float) -> float | None:
+        month = month_bounds(summary.end.year, summary.end.month)
+        month_summary = self._service.work_summary(*month, self._holidays, self._get_standard_work_hours())
+        return weekly_overtime_target_seconds(
+            target_hours, month_workday_count=month_summary.workday_count, week_workday_count=summary.workday_count
+        )
+
+    def _render_daily(self, summary: WorkSummary) -> None:
+        """週のときだけ、日ごとの見積り・実績・GAP・残業と合計を表示する(明日以降の日は実績・GAP・残業を`-`)。"""
+        self._daily_container.clear()
+        self._daily_container.set_visibility(self._mode == _MODE_WEEK)
+        if self._mode != _MODE_WEEK:
+            return
+        has_estimate = summary.estimate_day_count > 0
+        with self._daily_container:
+            ui.label("日別").classes("text-sm font-bold text-gray-600 mt-2")
+            self._daily_row(("日付", "見積り", "実績", "GAP", "残業"), header=True)
+            for row in summary.rows:
+                future = row.day > summary.today
+                overtime = day_overtime_seconds(row, summary.standard_seconds, summary.today)
+                gap = None if future or row.estimate_seconds is None else row.actual_seconds - row.estimate_seconds
+                name = f"{row.day.month}/{row.day.day}{format_weekday(row.day)}" + ("" if row.is_workday else " 休")
+                self._daily_row(
+                    (
+                        name,
+                        format_hhmm(row.estimate_seconds) if row.estimate_seconds is not None else "-",
+                        "-" if future else format_hhmm(row.actual_seconds),
+                        "-" if gap is None else format_signed_hhmm(gap),
+                        "-" if overtime is None else format_signed_hhmm(overtime),
+                    ),
+                    gap=gap,
+                    overtime=overtime,
+                    off=not row.is_workday,
+                ).mark(f"work-day-{row.day.isoformat()}")
+            self._daily_row(
+                (
+                    "合計",
+                    format_hhmm(summary.estimate_seconds) if has_estimate else "-",
+                    format_hhmm(summary.actual_seconds),
+                    format_signed_hhmm(summary.gap_seconds) if has_estimate else "-",
+                    format_signed_hhmm(summary.overtime_seconds),
+                ),
+                bold=True,
+            ).mark("work-day-total")
+
+    @staticmethod
+    def _daily_row(
+        cells: tuple[str, str, str, str, str],
+        *,
+        gap: float | None = None,
+        overtime: float | None = None,
+        off: bool = False,
+        bold: bool = False,
+        header: bool = False,
+    ) -> ui.row:
+        """日別の表の1行。GAPは超過を赤・余りを青、残業はプラスを赤の文字にする。休みの日はグレー。"""
+        row_classes = "w-full items-center border-b py-1 px-1 no-wrap gap-1"
+        if header:
+            row_classes += " text-xs text-gray-500 font-bold"
+        elif off:
+            row_classes += " text-gray-400"
+        weight = " font-bold" if bold else ""
+
+        def sign_class(seconds: float | None, minus_class: str) -> str:
+            if seconds is None or round(seconds / 60) == 0:
+                return ""
+            return f" {_GAP_OVER_CLASS}" if seconds > 0 else (f" {minus_class}" if minus_class else "")
+
+        with ui.row().classes(row_classes) as row:
+            ui.label(cells[0]).classes("col ellipsis" + weight)
+            ui.label(cells[1]).classes("w-20 text-right font-mono" + weight)
+            ui.label(cells[2]).classes("w-20 text-right font-mono" + weight)
+            ui.label(cells[3]).classes("w-20 text-right font-mono" + weight + sign_class(gap, _GAP_UNDER_CLASS))
+            ui.label(cells[4]).classes("w-20 text-right font-mono" + weight + sign_class(overtime, ""))
+        return row
 
     def _render_breakdown(self, summary: WorkSummary) -> None:
         """期間指定のときだけ、月ごとの内訳と通算(通算の行は色を付けない)を表示する。"""

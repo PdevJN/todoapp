@@ -261,3 +261,128 @@ async def test_recent_months_follow_the_displayed_month(app_user: User, app_env:
 
     assert _marked(app_user, "recent-month-2026-10")
     assert not _marked(app_user, "recent-month-2026-06")
+
+
+# --- 週 ---------------------------------------------------------------------------------------
+
+
+def _this_week(first_weekday: int) -> tuple[date, date]:
+    from todoapp.domain.work_summary import week_bounds
+
+    return week_bounds(date.today(), first_weekday)
+
+
+def _week_label(start: date, end: date) -> str:
+    from todoapp.ui.formatting import format_weekday
+
+    return f"{start.month}/{start.day}{format_weekday(start)}〜{end.month}/{end.day}{format_weekday(end)}"
+
+
+async def _open_week(user: User) -> None:
+    await user.open("/")
+    await press(user, "T", shift=True)
+    await shows(user, "集計画面")
+    select_tab(user, "稼働集計")
+    select_toggle(user, "週")
+
+
+def _text(element: ui.element) -> str:
+    return str(getattr(element, "text", ""))
+
+
+async def test_week_mode_starts_from_this_week_and_moves_with_arrows(app_user: User, app_env: AppEnv) -> None:
+    start, end = _this_week(first_weekday=6)  # 既定は日曜始まり
+
+    await _open_week(app_user)
+
+    await shows(app_user, _week_label(start, end))
+    app_user.find(marker="work-prev-week").click()
+    await shows(app_user, _week_label(start - timedelta(days=7), end - timedelta(days=7)))
+
+
+async def test_week_follows_the_calendar_week_start(app_user: User, app_env: AppEnv) -> None:
+    from todoapp.repository.config_repository import AppConfig, ConfigRepository
+
+    ConfigRepository(app_env.directory / "config.json").save(AppConfig(week_start="monday"))
+    start, end = _this_week(first_weekday=0)
+
+    await _open_week(app_user)
+
+    await shows(app_user, _week_label(start, end))
+
+
+async def test_week_shows_daily_rows_with_estimate_actual_gap_and_overtime(app_user: User, app_env: AppEnv) -> None:
+    start, end = _this_week(first_weekday=6)
+    previous = (start - timedelta(days=7), end - timedelta(days=7))  # 全て過去の週で確かめる
+    sunday, monday = previous[0], previous[0] + timedelta(days=1)
+    item = make_item("設計", ScheduleType.ONE_TIME)
+    app_env.seed(
+        items=[item],
+        records=[
+            make_record(item, _at(monday, 9), _at(monday, 18, 30)),  # 9.5時間
+            make_record(item, _at(sunday, 10), _at(sunday, 11)),  # 休みの日に1時間
+        ],
+        estimate_history=[DailyEstimate(monday, item.id, 8 * 3600)],
+    )
+
+    await _open_week(app_user)
+    app_user.find(marker="work-prev-week").click()
+
+    [monday_row] = _marked(app_user, f"work-day-{monday.isoformat()}")
+    assert [_text(c) for c in monday_row.default_slot.children] == [
+        f"{monday.month}/{monday.day}(月)", "08:00", "09:30", "+01:30", "+01:30"
+    ]
+    [sunday_row] = _marked(app_user, f"work-day-{sunday.isoformat()}")
+    assert [_text(c) for c in sunday_row.default_slot.children] == [
+        f"{sunday.month}/{sunday.day}(日) 休", "-", "01:00", "-", "+01:00"
+    ]
+
+
+async def test_week_future_days_have_no_actual_or_overtime(app_user: User, app_env: AppEnv) -> None:
+    start, end = _this_week(first_weekday=6)
+    if date.today() == end:
+        return  # 週の最終日は、今週に明日以降の日が無い
+    tomorrow = date.today() + timedelta(days=1)
+
+    await _open_week(app_user)
+
+    [row] = _marked(app_user, f"work-day-{tomorrow.isoformat()}")
+    assert [_text(c) for c in row.default_slot.children][2:] == ["-", "-", "-"]
+
+
+async def test_week_total_row_matches_the_week_overtime(app_user: User, app_env: AppEnv) -> None:
+    start, end = _this_week(first_weekday=6)
+    monday = start - timedelta(days=6)  # 前の週の月曜
+    item = make_item("設計", ScheduleType.ONE_TIME)
+    app_env.seed(items=[item], records=[make_record(item, _at(monday, 9), _at(monday, 18))])
+
+    await _open_week(app_user)
+    app_user.find(marker="work-prev-week").click()
+
+    [total] = _marked(app_user, "work-day-total")
+    texts = [_text(c) for c in total.default_slot.children]
+    assert texts[0] == "合計"
+    assert texts[2] == "09:00"
+    assert texts[4] == _text(_overtime_label(app_user))  # 稼働日5日 × 8時間との差 = -31:00
+    assert texts[4] == "-31:00"
+
+
+async def test_week_overtime_is_colored_against_the_prorated_monthly_target(app_user: User, app_env: AppEnv) -> None:
+    start, _ = _this_week(first_weekday=6)
+    sunday = start - timedelta(days=7)
+    item = make_item("設計", ScheduleType.ONE_TIME)
+    # 前の週の平日を全部休みにすると、週の稼働日は0で週の目安も0。休みの日の1時間がそのまま残業になり、目安を上回る
+    app_env.seed(
+        items=[item],
+        records=[make_record(item, _at(sunday, 9), _at(sunday, 10))],
+        workday_overrides={sunday + timedelta(days=offset): False for offset in range(1, 6)},
+    )
+
+    await _open_week(app_user)
+    app_user.find(marker="work-prev-week").click()
+
+    label = _overtime_label(app_user)
+    assert _text(label) == "+01:00"
+    assert "text-red-600" in label.classes
+    tooltips = [_text(t) for t in app_user.find(kind=ui.tooltip).elements]
+    assert any(t.startswith("週の目安 00:00(月の目標 20時間を日割り)") for t in tooltips)
