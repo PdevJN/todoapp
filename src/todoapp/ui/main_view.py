@@ -321,6 +321,9 @@ class MainView:
 
     def _tick(self) -> None:
         self._watch_running()
+        # 0:00の日付変更・別の画面からの変更・Undoで消えた分を拾う
+        if self._service.apply_daily_estimates(date.today()):
+            self._refresh_all()
         self._update_running_indicator()
         self._update_projected_end()
         running = self._service.running_record()
@@ -405,6 +408,8 @@ class MainView:
 
     @ui.refreshable_method
     def render(self) -> None:
+        # 毎回の見積りを、今日の分が未設定の対象アイテムへ入れる(冪等。描画のたびに呼んでよい)
+        self._service.apply_daily_estimates(date.today())
         self._elapsed_label = None
         self._elapsed_item_id = None
         self._row_elements = {}

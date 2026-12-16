@@ -1,11 +1,11 @@
 """毎回の見積り(編集フォームと、メインパネルからの自動の適用)。"""
 
-from datetime import date
+from datetime import date, timedelta
 
 from nicegui.testing import User
 
-from test.ui.harness import AppEnv, click_displayed, click_row, make_item, press, set_value, shows
-from todoapp.domain.models import ScheduleType, today_estimate_seconds
+from test.ui.harness import AppEnv, click_displayed, click_row, hides, make_item, press, select_toggle, set_value, shows
+from todoapp.domain.models import DailyEstimate, ScheduleType, today_estimate_seconds
 
 
 def _is_shown(user: User, marker: str) -> bool:
@@ -81,3 +81,41 @@ async def test_save_is_one_undo(app_user: User, app_env: AppEnv) -> None:
     [item] = app_env.todos().items
     assert item.daily_estimate_hours == 0.0
     assert today_estimate_seconds(item, date.today()) is None
+
+
+# --- メインパネルからの自動の適用 --------------------------------------------------------------
+
+
+async def test_opening_the_main_panel_applies_the_default(app_user: User, app_env: AppEnv) -> None:
+    yesterday = date.today() - timedelta(days=1)
+    item = make_item(
+        "メール確認",
+        ScheduleType.DAILY,
+        anchor_date=yesterday,
+        daily_estimate_hours=0.5,
+        today_estimate_hours=0.5,
+        today_estimate_date=yesterday,
+    )
+    app_env.seed(items=[item], estimate_history=[DailyEstimate(yesterday, item.id, 30 * 60)])
+
+    await app_user.open("/")
+
+    await shows(app_user, "本日の見積り 30分")
+    [saved] = app_env.todos().items
+    assert today_estimate_seconds(saved, date.today()) == 30 * 60
+    assert [e.day for e in app_env.todos().estimate_history] == [yesterday, date.today()]
+
+
+async def test_unskipping_on_the_main_panel_applies_the_default(app_user: User, app_env: AppEnv) -> None:
+    item = make_item("メール確認", ScheduleType.DAILY, daily_estimate_hours=0.5, skip_date=date.today())
+    app_env.seed(items=[item])
+    await app_user.open("/")
+    select_toggle(app_user, "スキップのみ")
+    await shows(app_user, "メール確認")
+    click_row(app_user, "メール確認")
+
+    await press(app_user, "S", shift=True)
+
+    await hides(app_user, "メール確認")  # スキップのみの絞り込みから外れる(再描画で毎回の見積りが入る)
+    [saved] = app_env.todos().items
+    assert today_estimate_seconds(saved, date.today()) == 30 * 60
