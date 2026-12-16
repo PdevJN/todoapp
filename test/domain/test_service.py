@@ -1095,7 +1095,7 @@ def test_edit_item_sets_today_estimate_for_the_clock_date() -> None:
     assert item.today_estimate_date == date(2026, 8, 30)
 
 
-def test_edit_item_with_zero_today_estimate_clears_it() -> None:
+def test_edit_item_with_zero_today_estimate_clears_it_but_keeps_the_day() -> None:
     service, _, _ = _service()
     item = service.add_item("設計", ScheduleType.DAILY, date(2026, 8, 30))
     service.edit_item(item.id, today_estimate_hours=1.0)
@@ -1103,7 +1103,10 @@ def test_edit_item_with_zero_today_estimate_clears_it() -> None:
     service.edit_item(item.id, today_estimate_hours=0.0)
 
     assert item.today_estimate_hours == 0.0
-    assert item.today_estimate_date is None
+    # 0で解除した日も「今日は設定済み」として残し、毎回の見積りが再び入らないようにする
+    assert item.today_estimate_date == date(2026, 8, 30)
+    assert today_estimate_seconds(item, date(2026, 8, 30)) is None
+    assert service.estimate_history == []
 
 
 def test_today_remaining_seconds_counts_down_from_todays_execution_only() -> None:

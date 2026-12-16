@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from todoapp.domain.models import AppData, DoneFilter, ScheduleType
+from todoapp.domain.models import AppData, DoneFilter, ScheduleType, today_estimate_seconds
 from todoapp.domain.service import TodoService
 
 TODAY = date(2026, 8, 30)
@@ -116,17 +116,19 @@ def test_today_estimate_is_invalid_the_day_after_it_was_set() -> None:
 
 
 @pytest.mark.parametrize(
-    ("hours", "expected_date"),
-    [(0.0, None), (-1.0, None), (1 / 3600, TODAY), (1.0, TODAY)],
+    ("hours", "expected_seconds"),
+    [(0.0, None), (-1.0, None), (1 / 3600, 1), (1.0, 3600)],
 )
-def test_edit_item_today_estimate_sets_or_clears_the_date(hours: float, expected_date: date | None) -> None:
+def test_edit_item_today_estimate_sets_or_clears_it(hours: float, expected_seconds: int | None) -> None:
     service, _ = _service()
     item = service.add_item("A", ScheduleType.DAILY, TODAY)
     service.edit_item(item.id, today_estimate_hours=1.0)  # 一度設定してから境界値で上書きする
 
     service.edit_item(item.id, today_estimate_hours=hours)
 
-    assert item.today_estimate_date == expected_date
+    # 0以下で解除した日も、毎回の見積りが再び入らないよう日付は残す
+    assert item.today_estimate_date == TODAY
+    assert today_estimate_seconds(item, TODAY) == expected_seconds
 
 
 def test_today_estimate_total_excludes_items_not_due_today() -> None:

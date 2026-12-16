@@ -31,6 +31,7 @@ from todoapp.domain.models import (
     carry_over_target,
     is_category_expired,
     is_break_item,
+    is_divider,
     is_done,
     is_finished,
     is_due_today,
@@ -393,10 +394,11 @@ class TodoService:
         if estimate_hours is not None:
             item.estimate_hours = estimate_hours
         if today_estimate_hours is not None:
-            # 限定見積りは設定した日だけ有効。0で解除する
+            # 限定見積りは設定した日だけ有効。0で解除した日も、その日は「設定済み」として日付を残す
+            # (毎回の見積りが、解除した日に再び入らないようにするため)
             item.today_estimate_hours = today_estimate_hours
             today = self._clock().date()
-            item.today_estimate_date = today if today_estimate_hours > 0 else None
+            item.today_estimate_date = today
             self._record_daily_estimate(item_id, today, round(today_estimate_hours * 3600))
         self._save()
 
@@ -1102,6 +1104,41 @@ class TodoService:
         item.workdays_only = workdays_only and item.schedule_type in REPEATING_SCHEDULES
         self._save()
 
+    @undoable("毎回の見積りの設定")
+    def set_item_daily_estimate(self, item_id: str, hours: float) -> None:
+        """毎回の見積り(時間)を設定する。繰り返しの通常のアイテムだけが持ち、それ以外は0にする。
+
+        0にしても、既に入った今日の本日の見積りは変えない。
+        """
+        item = self._find_item(item_id)
+        allowed = item.schedule_type in REPEATING_SCHEDULES and not is_divider(item)
+        item.daily_estimate_hours = max(hours, 0.0) if allowed else 0.0
+        self._save()
+
+    def apply_daily_estimates(self, today: date) -> bool:
+        """毎回の見積りを、今日の分が一度も設定されていない対象アイテムの本日の見積りへ入れる。
+
+        自動の処理のためUndoの履歴には積まない。同じ日に何度呼んでも結果は変わらない。何か入れたら`True`。
+        """
+        workday = self.is_workday(today)
+        changed = False
+        for item in self._data.items:
+            if (
+                item.daily_estimate_hours <= 0
+                or item.today_estimate_date == today
+                or not is_due_today(item, today, workday)
+                or is_done(item, today)
+                or is_skipped(item, today)
+            ):
+                continue
+            item.today_estimate_hours = item.daily_estimate_hours
+            item.today_estimate_date = today
+            self._record_daily_estimate(item.id, today, round(item.daily_estimate_hours * 3600))
+            changed = True
+        if changed:
+            self._save()
+        return changed
+
     @undoable("カテゴリの設定")
     def set_item_category(self, item_id: str, category_id: str | None) -> None:
         item = self._find_item(item_id)
@@ -1298,12 +1335,13 @@ class TodoService:
     def set_item_divider(self, item_id: str, color: str | None) -> None:
         """アイテムを区切り行にする(`color`は`#RRGGBB`)。`None`で通常のアイテムへ戻す。
 
-        区切りは見積り・難易度を持たないため、区切りにするときは消す。
+        区切りは見積り・毎回の見積り・難易度を持たないため、区切りにするときは消す。
         """
         item = self._find_item(item_id)
         item.divider_color = color
         if color is not None:
             item.difficulty = None
+            item.daily_estimate_hours = 0.0
             self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0)
         self._save()
 

@@ -69,7 +69,7 @@ def test_set_item_divider_clears_estimates_and_difficulty_and_is_undoable() -> N
     assert item.divider_color == "#ffe082"
     assert item.estimate_hours == 0
     assert item.today_estimate_hours == 0
-    assert item.today_estimate_date is None
+    assert item.today_estimate_date == date(2026, 8, 30)  # 0で解除した日として残る
     assert item.difficulty is None
 
     service.undo()
