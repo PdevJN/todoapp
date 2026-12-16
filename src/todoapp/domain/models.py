@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar
+import math
 import random
 import re
 import unicodedata
@@ -562,6 +563,13 @@ def _parse_interval(value: object) -> int:
     return 1
 
 
+def _parse_daily_estimate(value: object) -> float:
+    """保存値を毎回の見積り(時間)にする。無い・不正な値(数値以外・0以下・非有限)は0。"""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+        return float(value)
+    return 0.0
+
+
 def nth_weekday_of_month(year: int, month: int, nth: int, weekday: int) -> date:
     """その月の第`nth`(`-1`は最終)の`weekday`の日付。"""
     if nth == -1:
@@ -593,7 +601,8 @@ class TodoItem:
     anchor_date: date
     estimate_hours: float = 0.0
     today_estimate_hours: float = 0.0  # 本日だけの限定見積り。有効かどうかはtoday_estimate_seconds()で判定する
-    today_estimate_date: date | None = None  # 限定見積りを設定した日
+    today_estimate_date: date | None = None  # 限定見積りを設定した日(0で解除した日も残す)
+    daily_estimate_hours: float = 0.0  # 毎回の見積り(繰り返しのみ)。対象日ごとに本日の見積りへ入れる。0より大きいときだけ保存する
     category_id: str | None = None
     group_id: str | None = None  # 所属するグループ(1つだけ。未設定はグループなし)
     done_date: date | None = None  # 完了した日(最後に完了にした日)。判定はis_done()を使う
@@ -633,6 +642,8 @@ class TodoItem:
             data["interval"] = self.interval
         if self.nth_weekday is not None:
             data["nth_weekday"] = self.nth_weekday.to_dict()
+        if self.daily_estimate_hours > 0:
+            data["daily_estimate_hours"] = self.daily_estimate_hours
         if self.workdays_only:
             data["workdays_only"] = True
         return data
@@ -652,6 +663,7 @@ class TodoItem:
             estimate_hours=data["estimate_hours"],
             today_estimate_hours=data.get("today_estimate_hours", 0.0),
             today_estimate_date=date.fromisoformat(today_estimate_date) if today_estimate_date else None,
+            daily_estimate_hours=_parse_daily_estimate(data.get("daily_estimate_hours")),
             category_id=data.get("category_id"),
             group_id=data.get("group_id"),
             done_date=date.fromisoformat(done_date) if done_date else None,
@@ -803,10 +815,11 @@ def is_break_item(item: TodoItem | None, category: Category | None) -> bool:
 
 
 def needs_estimate(item: TodoItem, today: date) -> bool:
-    """見積りの付け忘れか。見積り・本日の見積りとも未設定で、完了・スキップ・区切り・未定・終了日経過のいずれでもないアイテム。"""
+    """見積りの付け忘れか。見積り・本日の見積り・毎回の見積りとも未設定で、完了・スキップ・区切り・未定・終了日経過のいずれでもないアイテム。"""
     return (
         item.estimate_hours <= 0
         and today_estimate_seconds(item, today) is None
+        and item.daily_estimate_hours <= 0
         and not is_divider(item)
         and item.schedule_type is not ScheduleType.UNDECIDED
         and not is_done(item, today)
