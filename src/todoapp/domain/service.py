@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from typing import Concatenate, NamedTuple, Protocol
@@ -31,6 +31,7 @@ from todoapp.domain.models import (
     carry_over_target,
     is_category_expired,
     is_break_item,
+    is_divider,
     is_done,
     is_finished,
     is_due_today,
@@ -393,11 +394,15 @@ class TodoService:
         if estimate_hours is not None:
             item.estimate_hours = estimate_hours
         if today_estimate_hours is not None:
-            # 限定見積りは設定した日だけ有効。0で解除する
+            # 限定見積りは設定した日だけ有効。0で解除した日も、その日は「設定済み」として日付を残す
+            # (毎回の見積りが、解除した日に再び入らないようにするため)
             item.today_estimate_hours = today_estimate_hours
             today = self._clock().date()
-            item.today_estimate_date = today if today_estimate_hours > 0 else None
-            self._record_daily_estimate(item_id, today, round(today_estimate_hours * 3600))
+            item.today_estimate_date = today
+            item.today_estimate_auto = False  # 手で入れた値は、対象日でなくなっても取り消さない
+            # スキップ中は稼働集計の履歴に残さない(解除したときに記録する)
+            seconds = 0 if is_skipped(item, today) else round(today_estimate_hours * 3600)
+            self._record_daily_estimate(item_id, today, seconds)
         self._save()
 
     def _record_daily_estimate(self, item_id: str, day: date, seconds: int) -> None:
@@ -668,13 +673,19 @@ class TodoService:
 
     @undoable("スキップの切り替え")
     def set_skipped(self, item_ids: Iterable[str], skipped: bool, today: date) -> None:
-        """繰り返し(毎日・週次・月次)のアイテムを、その日だけスキップ(または解除)する。実行中なら停止する。"""
+        """繰り返し(毎日・週次・月次)のアイテムを、その日だけスキップ(または解除)する。実行中なら停止する。
+
+        今日の見積り履歴は、スキップで外し、解除で戻す。
+        """
         ids = set(item_ids)
         for item in self._data.items:
             if item.id in ids and item.schedule_type in REPEATING_SCHEDULES:
                 item.skip_date = today if skipped else None
                 if skipped:
                     item.done_date = None  # 完了とスキップは両立しない
+                # 作業しない日の見積りを稼働集計に残さないよう、スキップ中は今日の履歴から外す(解除で戻す)
+                seconds = None if skipped else today_estimate_seconds(item, today)
+                self._record_daily_estimate(item.id, today, seconds or 0)
         running = self.running_record()
         if skipped and running is not None and running.item_id in ids:
             self.stop_running()
@@ -1102,6 +1113,56 @@ class TodoService:
         item.workdays_only = workdays_only and item.schedule_type in REPEATING_SCHEDULES
         self._save()
 
+    @undoable("毎回の見積りの設定")
+    def set_item_daily_estimate(self, item_id: str, hours: float) -> None:
+        """毎回の見積り(時間)を設定する。繰り返しの通常のアイテムだけが持ち、それ以外は0にする。
+
+        0にしても、既に入った今日の本日の見積りは変えない。
+        """
+        item = self._find_item(item_id)
+        allowed = item.schedule_type in REPEATING_SCHEDULES and not is_divider(item)
+        item.daily_estimate_hours = max(hours, 0.0) if allowed else 0.0
+        self._save()
+
+    def apply_daily_estimates(self, today: date, item_ids: Collection[str] | None = None) -> bool:
+        """毎回の見積りを、今日の分が一度も設定されていない対象アイテムの本日の見積りへ入れる。
+
+        自動で入れた値は、今日が実行対象でなくなったら(後から取得した祝日・稼働日の設定・終了日など)取り消し、
+        対象に戻れば入れ直す。手で入れた値には触れない。`item_ids`を渡すと、そのアイテムだけを扱う。
+        自動の処理のためUndoの履歴には積まない。同じ状態で何度呼んでも結果は変わらない。何か変えたら`True`。
+        """
+        workday = self.is_workday(today)
+        changed = False
+        for item in self._data.items:
+            if item_ids is not None and item.id not in item_ids:
+                continue
+            due = is_due_today(item, today, workday)
+            if item.today_estimate_auto and item.today_estimate_date == today and not due:
+                item.today_estimate_hours = 0.0
+                item.today_estimate_date = None
+                item.today_estimate_auto = False
+                self._record_daily_estimate(item.id, today, 0)
+                changed = True
+                continue
+            if (
+                item.daily_estimate_hours <= 0
+                or item.schedule_type not in REPEATING_SCHEDULES
+                or is_divider(item)
+                or item.today_estimate_date == today
+                or not due
+                or is_done(item, today)
+                or is_skipped(item, today)
+            ):
+                continue
+            item.today_estimate_hours = item.daily_estimate_hours
+            item.today_estimate_date = today
+            item.today_estimate_auto = True
+            self._record_daily_estimate(item.id, today, round(item.daily_estimate_hours * 3600))
+            changed = True
+        if changed:
+            self._save()
+        return changed
+
     @undoable("カテゴリの設定")
     def set_item_category(self, item_id: str, category_id: str | None) -> None:
         item = self._find_item(item_id)
@@ -1298,13 +1359,16 @@ class TodoService:
     def set_item_divider(self, item_id: str, color: str | None) -> None:
         """アイテムを区切り行にする(`color`は`#RRGGBB`)。`None`で通常のアイテムへ戻す。
 
-        区切りは見積り・難易度を持たないため、区切りにするときは消す。
+        区切りは見積り・毎回の見積り・難易度を持たないため、区切りにするときは消す。
         """
         item = self._find_item(item_id)
         item.divider_color = color
         if color is not None:
             item.difficulty = None
-            self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0)
+            item.daily_estimate_hours = 0.0
+            # 本日の見積りは有効なときだけ解除する(0で解除すると今日の日付が付き、変化の無い保存がUndoの履歴に積まれるため)
+            has_today = today_estimate_seconds(item, self._clock().date()) is not None
+            self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0 if has_today else None)
         self._save()
 
     def difficulty_summaries(self, *, finished_only: bool = False) -> list[DifficultySummary]:
