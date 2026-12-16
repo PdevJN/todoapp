@@ -168,3 +168,52 @@ def test_clearing_the_daily_estimate_keeps_todays_value() -> None:
     service.set_item_daily_estimate(item.id, 0.0)
 
     assert today_estimate_seconds(item, TODAY) == 30 * 60
+
+
+# --- スキップ -------------------------------------------------------------------------------
+
+
+def test_skipping_removes_today_from_history_and_unskipping_restores_it() -> None:
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    service.edit_item(item.id, today_estimate_hours=1.0)  # 手で入れた値も同じ扱い
+
+    service.set_skipped([item.id], True, TODAY)
+    assert service.estimate_history == []
+
+    service.set_skipped([item.id], False, TODAY)
+    assert service.estimate_history == [DailyEstimate(TODAY, item.id, H)]
+
+
+def test_skipping_is_undone_with_the_history() -> None:
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    service.edit_item(item.id, today_estimate_hours=1.0)
+    service.set_skipped([item.id], True, TODAY)
+
+    service.undo()
+
+    assert service.estimate_history == [DailyEstimate(TODAY, item.id, H)]
+
+
+def test_unskipping_lets_the_daily_estimate_apply() -> None:
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    service.set_item_daily_estimate(item.id, 0.5)
+    service.set_skipped([item.id], True, TODAY)
+    assert service.apply_daily_estimates(TODAY) is False
+
+    service.set_skipped([item.id], False, TODAY)
+
+    assert service.apply_daily_estimates(TODAY) is True
+    assert service.estimate_history == [DailyEstimate(TODAY, item.id, 30 * 60)]
+
+
+def test_unskipping_without_a_today_estimate_records_nothing() -> None:
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    service.set_skipped([item.id], True, TODAY)
+
+    service.set_skipped([item.id], False, TODAY)
+
+    assert service.estimate_history == []

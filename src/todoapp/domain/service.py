@@ -670,13 +670,19 @@ class TodoService:
 
     @undoable("スキップの切り替え")
     def set_skipped(self, item_ids: Iterable[str], skipped: bool, today: date) -> None:
-        """繰り返し(毎日・週次・月次)のアイテムを、その日だけスキップ(または解除)する。実行中なら停止する。"""
+        """繰り返し(毎日・週次・月次)のアイテムを、その日だけスキップ(または解除)する。実行中なら停止する。
+
+        今日の見積り履歴は、スキップで外し、解除で戻す。
+        """
         ids = set(item_ids)
         for item in self._data.items:
             if item.id in ids and item.schedule_type in REPEATING_SCHEDULES:
                 item.skip_date = today if skipped else None
                 if skipped:
                     item.done_date = None  # 完了とスキップは両立しない
+                # 作業しない日の見積りを稼働集計に残さないよう、スキップ中は今日の履歴から外す(解除で戻す)
+                seconds = None if skipped else today_estimate_seconds(item, today)
+                self._record_daily_estimate(item.id, today, seconds or 0)
         running = self.running_record()
         if skipped and running is not None and running.item_id in ids:
             self.stop_running()
