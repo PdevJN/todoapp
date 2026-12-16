@@ -217,3 +217,30 @@ def test_unskipping_without_a_today_estimate_records_nothing() -> None:
     service.set_skipped([item.id], False, TODAY)
 
     assert service.estimate_history == []
+
+
+# --- レビューでの指摘 --------------------------------------------------------------------------
+
+
+def test_saving_an_unchanged_divider_on_a_new_day_pushes_no_undo() -> None:
+    service, _, clock = _service()
+    item = service.add_item("昼食", ScheduleType.DAILY, TODAY)
+    service.set_item_divider(item.id, "#ffe082")
+    clock.advance(24 * 3600)  # 翌日に、何も変えずに保存し直す
+
+    service.set_item_divider(item.id, "#ffe082")
+
+    # 履歴は前日の「区切りの設定」と「アイテムを追加」の2件だけ(今日の保存は積まれていない)
+    assert [service.undo(), service.undo(), service.undo()] == ["区切りの設定", "アイテムを追加", None]
+
+
+def test_setting_today_estimate_while_skipped_is_not_recorded() -> None:
+    service, _, _ = _service()
+    item = service.add_item("メール確認", ScheduleType.DAILY, TODAY)
+    service.set_skipped([item.id], True, TODAY)
+
+    service.edit_item(item.id, today_estimate_hours=1.0)
+
+    assert service.estimate_history == []
+    service.set_skipped([item.id], False, TODAY)
+    assert service.estimate_history == [DailyEstimate(TODAY, item.id, H)]  # 解除で記録する

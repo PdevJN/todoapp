@@ -399,7 +399,9 @@ class TodoService:
             item.today_estimate_hours = today_estimate_hours
             today = self._clock().date()
             item.today_estimate_date = today
-            self._record_daily_estimate(item_id, today, round(today_estimate_hours * 3600))
+            # スキップ中は稼働集計の履歴に残さない(解除したときに記録する)
+            seconds = 0 if is_skipped(item, today) else round(today_estimate_hours * 3600)
+            self._record_daily_estimate(item_id, today, seconds)
         self._save()
 
     def _record_daily_estimate(self, item_id: str, day: date, seconds: int) -> None:
@@ -1348,7 +1350,9 @@ class TodoService:
         if color is not None:
             item.difficulty = None
             item.daily_estimate_hours = 0.0
-            self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0)
+            # 本日の見積りは有効なときだけ解除する(0で解除すると今日の日付が付き、変化の無い保存がUndoの履歴に積まれるため)
+            has_today = today_estimate_seconds(item, self._clock().date()) is not None
+            self.edit_item(item_id, estimate_hours=0.0, today_estimate_hours=0.0 if has_today else None)
         self._save()
 
     def difficulty_summaries(self, *, finished_only: bool = False) -> list[DifficultySummary]:
