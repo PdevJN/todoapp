@@ -327,6 +327,7 @@ async def test_week_shows_daily_rows_with_estimate_actual_gap_and_overtime(app_u
 
     await _open_week(app_user)
     app_user.find(marker="work-prev-week").click()
+    await press(app_user, "Alt", alt=True)  # 休みの日の行は既定で隠れているため表示する
 
     [monday_row] = _marked(app_user, f"work-day-{monday.isoformat()}")
     assert [_text(c) for c in monday_row.default_slot.children] == [
@@ -386,3 +387,45 @@ async def test_week_overtime_is_colored_against_the_prorated_monthly_target(app_
     assert "text-red-600" in label.classes
     tooltips = [_text(t) for t in app_user.find(kind=ui.tooltip).elements]
     assert any(t.startswith("週の目安 00:00(月の目標 20時間を日割り)") for t in tooltips)
+
+
+async def test_week_hides_off_day_rows_by_default_and_option_toggles_them(app_user: User, app_env: AppEnv) -> None:
+    start, end = _this_week(first_weekday=6)
+    sunday = start - timedelta(days=7)
+    item = make_item("設計", ScheduleType.ONE_TIME)
+    app_env.seed(items=[item], records=[make_record(item, _at(sunday, 10), _at(sunday, 11))])
+
+    await _open_week(app_user)
+    app_user.find(marker="work-prev-week").click()
+
+    assert not _marked(app_user, f"work-day-{sunday.isoformat()}")
+    assert _marked(app_user, f"work-day-{(sunday + timedelta(days=1)).isoformat()}")
+    [hint] = _marked(app_user, "work-off-days-hint")
+    assert _text(hint) == "休み 2日を非表示(option で表示)"
+    # 合計の行は休みの日の実績も含めたまま
+    [total] = _marked(app_user, "work-day-total")
+    assert [_text(c) for c in total.default_slot.children][2] == "01:00"
+
+    await press(app_user, "Alt", alt=True)
+    assert _marked(app_user, f"work-day-{sunday.isoformat()}")
+    assert not _marked(app_user, "work-off-days-hint")
+
+    await press(app_user, "Alt", alt=True)  # 押すたびに切り替わる
+    assert not _marked(app_user, f"work-day-{sunday.isoformat()}")
+
+
+async def test_off_day_toggle_is_kept_across_weeks_and_reset_on_reopen(app_user: User, app_env: AppEnv) -> None:
+    start, _ = _this_week(first_weekday=6)
+    await _open_week(app_user)
+    await press(app_user, "Alt", alt=True)
+    app_user.find(marker="work-prev-week").click()
+
+    assert _marked(app_user, f"work-day-{(start - timedelta(days=7)).isoformat()}")
+
+    await press(app_user, "Escape")
+    await press(app_user, "T", shift=True)
+    await shows(app_user, "集計画面")
+    select_tab(app_user, "稼働集計")
+    select_toggle(app_user, "週")
+
+    assert not _marked(app_user, f"work-day-{(start - timedelta(days=7)).isoformat()}")

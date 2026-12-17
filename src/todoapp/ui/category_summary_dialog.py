@@ -306,6 +306,13 @@ class CategorySummaryDialog(DialogMixin):
         """`←`・`→`で表示日を動かせるか(表示中で、日付を持つタブを選んでいるとき)。"""
         return self.is_open() and self.tabs.value in _DATED_TABS
 
+    def accepts_off_days_key(self) -> bool:
+        """`option`で休みの日の行を切り替えられるか(表示中で、稼働集計を週表示しているとき)。"""
+        return self.is_open() and self.tabs.value == _TAB_WORK and self.work_panel.is_week_mode()
+
+    def toggle_work_off_days(self) -> None:
+        self.work_panel.toggle_off_days()
+
     def step_view_workday(self, direction: int) -> None:
         self._date_nav.step_workday(direction)
 

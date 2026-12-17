@@ -112,6 +112,7 @@ class WorkSummaryPanel:
         self._built = False
         self._suppress_events = False
         self._mode = _MODE_MONTH
+        self._show_off_days = False  # 週の日別の表で休みの日の行を出すか(開くたびに隠す。保存しない)
         self._month_start = date.today().replace(day=1)
         self._period = month_bounds(self._month_start.year, self._month_start.month)
 
@@ -163,11 +164,20 @@ class WorkSummaryPanel:
         self._month_start = date.today().replace(day=1)
         self._period = month_bounds(self._month_start.year, self._month_start.month)
         self._week_anchor = date.today()
+        self._show_off_days = False
         self._suppress_events = True
         try:
             self._mode_toggle.set_value(_MODE_MONTH)
         finally:
             self._suppress_events = False
+        self.refresh()
+
+    def is_week_mode(self) -> bool:
+        return self._built and self._mode == _MODE_WEEK
+
+    def toggle_off_days(self) -> None:
+        """週の日別の表で、休みの日の行の表示/非表示を切り替える(合計・上の数字は変えない)。"""
+        self._show_off_days = not self._show_off_days
         self.refresh()
 
     def refresh(self) -> None:
@@ -287,9 +297,17 @@ class WorkSummaryPanel:
             return
         has_estimate = summary.estimate_day_count > 0
         with self._daily_container:
-            ui.label("日別").classes("text-sm font-bold text-gray-600 mt-2")
+            off_days = sum(1 for row in summary.rows if not row.is_workday)
+            with ui.row().classes("items-baseline gap-2 mt-2"):
+                ui.label("日別").classes("text-sm font-bold text-gray-600")
+                if off_days and not self._show_off_days:
+                    ui.label(f"休み {off_days}日を非表示(option で表示)").classes("text-xs text-gray-400").mark(
+                        "work-off-days-hint"
+                    )
             self._daily_row(("日付", "見積り", "実績", "GAP", "残業"), header=True)
             for row in summary.rows:
+                if not row.is_workday and not self._show_off_days:
+                    continue
                 future = row.day > summary.today
                 overtime = day_overtime_seconds(row, summary.standard_seconds, summary.today)
                 gap = None if future or row.estimate_seconds is None else row.actual_seconds - row.estimate_seconds

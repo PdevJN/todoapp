@@ -528,6 +528,8 @@ def build_app_ui(
         step_log_workday=log_view.step_view_workday,
         # 集計画面の上に稼働日の設定画面が重なっている間は、集計画面の表示日を動かさない
         is_summary_date_active=lambda: category_summary_dialog.accepts_date_keys() and not workday_dialog.is_open(),
+        is_work_week_active=lambda: category_summary_dialog.accepts_off_days_key() and not workday_dialog.is_open(),
+        toggle_work_off_days=category_summary_dialog.toggle_work_off_days,
         shift_summary_date=category_summary_dialog.shift_view_date,
         step_summary_workday=category_summary_dialog.step_view_workday,
         toggle_done_selected_items=toggle_done_selected_items,

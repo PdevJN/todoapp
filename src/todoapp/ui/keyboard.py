@@ -47,6 +47,8 @@ class KeyboardController:
         step_view_workday: Callable[[int], None],
         step_log_workday: Callable[[int], None],
         is_summary_date_active: Callable[[], bool],
+        is_work_week_active: Callable[[], bool],
+        toggle_work_off_days: Callable[[], None],
         shift_summary_date: Callable[[int], None],
         step_summary_workday: Callable[[int], None],
         toggle_done_selected_items: Callable[[], None],
@@ -107,6 +109,8 @@ class KeyboardController:
         self._step_view_workday = step_view_workday
         self._step_log_workday = step_log_workday
         self._is_summary_date_active = is_summary_date_active
+        self._is_work_week_active = is_work_week_active
+        self._toggle_work_off_days = toggle_work_off_days
         self._shift_summary_date = shift_summary_date
         self._step_summary_workday = step_summary_workday
         self._toggle_done_selected_items = toggle_done_selected_items
@@ -146,6 +150,13 @@ class KeyboardController:
 
     def _on_key(self, e: KeyEventArguments) -> None:
         if not e.action.keydown or e.action.repeat:
+            return
+
+        # option(Alt)だけを押すたびに、稼働集計の週表示で休みの日の行を表示/非表示にする(押している間だけではなく固定で切り替わる)。
+        # 文字入力の修飾に使うoptionと区別するため、他の修飾キーが付いていないAlt単独のキーダウンだけを受ける
+        if e.key == "Alt":
+            if self._is_work_week_active() and not (e.modifiers.shift or e.modifiers.ctrl or e.modifiers.meta):
+                self._toggle_work_off_days()
             return
 
         if e.key.escape:
