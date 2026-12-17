@@ -74,7 +74,9 @@ def make_record(item: TodoItem, start: datetime, end: datetime | None) -> Execut
     return ExecutionRecord(item_id=item.id, item_name=item.name, start_time=start, end_time=end)
 
 
-async def press(user: User, key: str, *, shift: bool = False, ctrl: bool = False, meta: bool = False) -> None:
+async def press(
+    user: User, key: str, *, shift: bool = False, ctrl: bool = False, meta: bool = False, alt: bool = False
+) -> None:
     """`ui.keyboard`(グローバルキー)へ、キーダウンを擬似的に送る。"""
     code = _KEY_CODES.get(key, f"Key{key.upper()}" if len(key) == 1 else key)
     user.find(kind=ui.keyboard).trigger(
@@ -82,7 +84,7 @@ async def press(user: User, key: str, *, shift: bool = False, ctrl: bool = False
         {
             "action": "keydown",
             "repeat": False,
-            "altKey": False,
+            "altKey": alt,
             "ctrlKey": ctrl,
             "metaKey": meta,
             "shiftKey": shift,

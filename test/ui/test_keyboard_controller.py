@@ -30,6 +30,7 @@ _PREDICATES = {
     "is_non_category_dialog_open",
     "is_log_open",
     "is_summary_date_active",
+    "is_work_week_active",
     "is_category_list_open",
     "is_group_list_open",
     "is_main_select_all_active",
@@ -57,6 +58,7 @@ class Harness:
         shift: bool = False,
         ctrl: bool = False,
         meta: bool = False,
+        alt: bool = False,
         keydown: bool = True,
         repeat: bool = False,
     ) -> None:
@@ -65,7 +67,7 @@ class Harness:
             client=MagicMock(),
             action=KeyboardAction(keydown=keydown, keyup=not keydown, repeat=repeat),
             key=KeyboardKey(name=name, code=_CODES.get(name, name), location=0),
-            modifiers=KeyboardModifiers(alt=False, ctrl=ctrl, meta=meta, shift=shift),
+            modifiers=KeyboardModifiers(alt=alt, ctrl=ctrl, meta=meta, shift=shift),
         )
         self.controller._on_key(event)  # noqa: SLF001
 
@@ -737,3 +739,25 @@ def test_w_is_ignored_on_list_screen_or_with_dialog_open(h: Harness) -> None:
     h.set_true("is_dialog_open")
     h.press("w")
     assert not h.called("open_workday_settings")
+
+
+def test_alt_toggles_off_days_while_the_work_week_is_shown(h: Harness) -> None:
+    h.set_true("is_work_week_active")
+    h.press("Alt", alt=True)
+
+    h.cb["toggle_work_off_days"].assert_called_once_with()
+
+
+def test_alt_does_nothing_outside_the_work_week(h: Harness) -> None:
+    h.press("Alt", alt=True)
+
+    assert not h.called("toggle_work_off_days")
+
+
+def test_alt_ignores_key_repeat_and_keyup_and_other_modifiers(h: Harness) -> None:
+    h.set_true("is_work_week_active")
+    h.press("Alt", alt=True, repeat=True)
+    h.press("Alt", alt=True, keydown=False)
+    h.press("Alt", alt=True, shift=True)
+
+    assert not h.called("toggle_work_off_days")
