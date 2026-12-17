@@ -184,6 +184,44 @@ def monthly_breakdown(summary: WorkSummary) -> list[MonthRow]:
     return result
 
 
+@dataclass(frozen=True)
+class OvertimeForecast:
+    """今月ここまでのペースで月末まで続けた場合の残業時間の予測。"""
+
+    elapsed_workdays: int  # 今日までの稼働日数
+    remaining_workdays: int  # 今日より後の稼働日数
+    actual_to_date_seconds: float  # 今日までの実績(休みの日の実績を含む)
+    pace_seconds: float  # 1稼働日あたりの実績 = 今日までの実績 ÷ 今日までの稼働日数
+    forecast_actual_seconds: float  # 月末の実績の予測 = 今日までの実績 + ペース × 残りの稼働日数
+    total_seconds: float  # 月の合計(稼働日数 × 標準労働時間)
+    overtime_seconds: float  # 月末の残業時間の予測 = 月末の実績の予測 − 合計
+
+
+def forecast_month_overtime(month: WorkSummary) -> OvertimeForecast | None:
+    """月の集計から、月末の残業時間を今月ここまでのペースで予測する。
+
+    月が終わっている(まだ終わっていない月でない)・今日までの稼働日が無くペースが出せない場合は`None`。
+    """
+    if not month.in_progress:
+        return None
+    elapsed = sum(row.is_workday and row.day <= month.today for row in month.rows)
+    if elapsed == 0:
+        return None
+    remaining = sum(row.is_workday and row.day > month.today for row in month.rows)
+    actual_to_date = sum(row.actual_seconds for row in month.rows if row.day <= month.today)
+    pace = actual_to_date / elapsed
+    forecast_actual = actual_to_date + pace * remaining
+    return OvertimeForecast(
+        elapsed_workdays=elapsed,
+        remaining_workdays=remaining,
+        actual_to_date_seconds=actual_to_date,
+        pace_seconds=pace,
+        forecast_actual_seconds=forecast_actual,
+        total_seconds=month.total_seconds,
+        overtime_seconds=forecast_actual - month.total_seconds,
+    )
+
+
 def week_bounds(day: date, first_weekday: int) -> tuple[date, date]:
     """`day`を含む週の初日と最終日。`first_weekday`は週の始まりの曜日(`date.weekday()`の番号。月曜=0・日曜=6)。"""
     start = day - timedelta(days=(day.weekday() - first_weekday) % 7)
