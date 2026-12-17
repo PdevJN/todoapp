@@ -13,6 +13,7 @@ from todoapp.domain.work_summary import (
     MonthRow,
     WorkSummary,
     day_overtime_seconds,
+    forecast_month_overtime,
     month_bounds,
     monthly_breakdown,
     overtime_exceeds_target,
@@ -281,10 +282,37 @@ class WorkSummaryPanel:
                 ui.tooltip(tooltip)
             self._summary_row("見積り", format_hhmm(summary.estimate_seconds) if has_estimate else "-")
             self._summary_row("見積りGAP", format_signed_hhmm(summary.gap_seconds) if has_estimate else "-")
+            if self._mode == _MODE_WEEK:
+                self._render_forecast(summary, target_hours)
+
+    def _week_month_summary(self, summary: WorkSummary) -> WorkSummary:
+        """週の最終日が属する月の集計(週の目安と、月末の残業時間の予測の基準)。"""
+        month = month_bounds(summary.end.year, summary.end.month)
+        return self._service.work_summary(*month, self._holidays, self._get_standard_work_hours())
+
+    def _render_forecast(self, summary: WorkSummary, target_hours: float) -> None:
+        """週のときだけ、今月ここまでのペースで続けた場合の月末の残業時間の予測を出す(月が終わっている・ペースが出せない場合は出さない)。"""
+        month_summary = self._week_month_summary(summary)
+        forecast = forecast_month_overtime(month_summary)
+        if forecast is None:
+            return
+        over = overtime_exceeds_target(forecast.overtime_seconds, target_hours)
+        tooltip = (
+            f"今日までの実績 {format_hhmm(forecast.actual_to_date_seconds)} ÷ 稼働日 {forecast.elapsed_workdays}日"
+            f" = 1日 {format_hhmm(forecast.pace_seconds)}。これを残り {forecast.remaining_workdays}日に続けると"
+            f" 月末の実績 {format_hhmm(forecast.forecast_actual_seconds)} − 合計 {format_hhmm(forecast.total_seconds)}。"
+            f"目標 {target_hours:g}時間"
+        )
+        value_label = self._summary_row(
+            f"{month_summary.end.month}月末の残業時間(予測)",
+            format_signed_hhmm(forecast.overtime_seconds),
+            _OVER_CLASS if over else _UNDER_CLASS,
+        ).mark("work-forecast")
+        with value_label:
+            ui.tooltip(tooltip)
 
     def _weekly_target_seconds(self, summary: WorkSummary, target_hours: float) -> float | None:
-        month = month_bounds(summary.end.year, summary.end.month)
-        month_summary = self._service.work_summary(*month, self._holidays, self._get_standard_work_hours())
+        month_summary = self._week_month_summary(summary)
         return weekly_overtime_target_seconds(
             target_hours, month_workday_count=month_summary.workday_count, week_workday_count=summary.workday_count
         )

@@ -14,6 +14,7 @@ from test.ui.harness import (
     is_displayed,
     make_item,
     make_record,
+    minutes_ago,
     press,
     select_tab,
     select_toggle,
@@ -429,3 +430,43 @@ async def test_off_day_toggle_is_kept_across_weeks_and_reset_on_reopen(app_user:
     select_toggle(app_user, "週")
 
     assert not _marked(app_user, f"work-day-{(start - timedelta(days=7)).isoformat()}")
+
+
+def _forecast_applicable() -> bool:
+    """今月がまだ終わっておらず、今日までに稼働日がある(予測が出る)日か。月末・月初の休みの日はテストの対象外。"""
+    from todoapp.domain.work_summary import is_workday
+
+    today = date.today()
+    last_day = (today.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    if today >= last_day:
+        return False
+    return any(is_workday(today.replace(day=d), {}, {}) for d in range(1, today.day + 1))
+
+
+async def test_week_shows_the_month_end_overtime_forecast(app_user: User, app_env: AppEnv) -> None:
+    if not _forecast_applicable():
+        return
+    item = make_item("設計", ScheduleType.ONE_TIME)
+    app_env.seed(items=[item], records=[make_record(item, minutes_ago(30), minutes_ago(10))])
+
+    await _open_week(app_user)
+
+    [forecast] = _marked(app_user, "work-forecast")
+    assert _text(forecast)[0] in "+-"
+    assert ("text-red-600" in forecast.classes) != ("text-green-600" in forecast.classes)
+    await shows(app_user, f"{date.today().month}月末の残業時間(予測)")
+    tooltips = [_text(t) for t in app_user.find(kind=ui.tooltip).elements]
+    assert any("÷ 稼働日" in t and "残り" in t and "目標 20時間" in t for t in tooltips)
+
+
+async def test_forecast_is_not_shown_in_month_mode_or_for_a_past_month(app_user: User, app_env: AppEnv) -> None:
+    if not _forecast_applicable():
+        return
+    await _open_week(app_user)
+    for _ in range(5):  # 5週前は必ず前の月の週になる
+        app_user.find(marker="work-prev-week").click()
+
+    assert not _marked(app_user, "work-forecast")
+
+    select_toggle(app_user, "月")
+    assert not _marked(app_user, "work-forecast")

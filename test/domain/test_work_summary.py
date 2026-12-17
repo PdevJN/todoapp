@@ -10,6 +10,7 @@ from todoapp.domain.work_summary import (
     WorkSummary,
     build_work_summary,
     day_overtime_seconds,
+    forecast_month_overtime,
     is_workday,
     month_bounds,
     monthly_breakdown,
@@ -320,3 +321,50 @@ def test_day_overtime_on_a_day_off_is_the_actual() -> None:
 
 def test_day_overtime_is_none_for_future_days() -> None:
     assert day_overtime_seconds(WorkDayRow(MON + timedelta(days=1), True, None, 0.0), STANDARD, today=MON) is None
+
+
+def _september(today: date, **kwargs: Any) -> WorkSummary:
+    return _build(*month_bounds(2026, 9), today=today, **kwargs)  # 稼働日は22日
+
+
+def test_forecast_extends_the_pace_so_far_over_the_remaining_workdays() -> None:
+    # 9/7(月)〜9/9(水)の3稼働日で27時間 → 1日9時間。9/1(火)からの稼働日は水曜までに7日(9/1〜9/9)
+    actuals = {date(2026, 9, day): 9 * 3600.0 for day in range(1, 10) if day not in (5, 6)}
+    summary = _september(date(2026, 9, 9), actuals=actuals)
+
+    forecast = forecast_month_overtime(summary)
+
+    assert forecast is not None
+    assert forecast.elapsed_workdays == 7
+    assert forecast.remaining_workdays == 15
+    assert forecast.actual_to_date_seconds == 7 * 9 * 3600
+    assert forecast.pace_seconds == 9 * 3600
+    assert forecast.forecast_actual_seconds == 22 * 9 * 3600
+    assert forecast.total_seconds == 22 * STANDARD
+    assert forecast.overtime_seconds == 22 * 9 * 3600 - 22 * STANDARD
+
+
+def test_forecast_counts_actual_on_off_days_in_the_pace() -> None:
+    # 土曜(9/5)の8時間も、今日までの実績に含める(残業時間の定義と同じ)
+    summary = _september(date(2026, 9, 1), actuals={date(2026, 9, 1): 8 * 3600.0, date(2026, 9, 5): 8 * 3600.0})
+    forecast = forecast_month_overtime(summary)
+    assert forecast is not None
+    assert forecast.actual_to_date_seconds == 8 * 3600  # 今日(9/1)より後の9/5の記録は今日までの実績に含めない
+
+    later = _september(date(2026, 9, 7), actuals={date(2026, 9, 1): 8 * 3600.0, date(2026, 9, 5): 8 * 3600.0})
+    forecast = forecast_month_overtime(later)
+    assert forecast is not None
+    assert forecast.elapsed_workdays == 5  # 9/1〜9/4(火〜金)と9/7(月)
+    assert forecast.pace_seconds == 16 * 3600 / 5
+
+
+def test_forecast_is_none_when_the_month_is_over() -> None:
+    assert forecast_month_overtime(_september(date(2026, 9, 30))) is None
+    assert forecast_month_overtime(_september(date(2026, 10, 5))) is None
+
+
+def test_forecast_is_none_when_no_workday_has_passed_yet() -> None:
+    assert forecast_month_overtime(_september(date(2026, 8, 31))) is None
+    # 月初が休みで、今日までに稼働日が無い(土日の9/5までは稼働日が9/1〜9/4にある → 休みにして確かめる)
+    overrides = {date(2026, 9, day): False for day in range(1, 5)}
+    assert forecast_month_overtime(_september(date(2026, 9, 5), overrides=overrides)) is None
