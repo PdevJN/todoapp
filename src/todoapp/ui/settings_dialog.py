@@ -22,7 +22,7 @@ class _KindRow:
 
 class SettingsDialog(DialogMixin):
     """アプリの設定ダイアログ。設定項目は`標準労働時間`・`残業時間の目標`・`スリープ検知`・`見積り超過の音`・
-    `前後のタスクの表示範囲`・`割り込みの種類`。"""
+    `繰越の提案`・`前後のタスクの表示範囲`・`割り込みの種類`。"""
 
     def __init__(
         self,
@@ -30,14 +30,16 @@ class SettingsDialog(DialogMixin):
         get_overtime_target_hours: Callable[[], float],
         get_suspend_detection: Callable[[], bool],
         get_over_estimate_sound: Callable[[], bool],
+        get_carry_over_proposal: Callable[[], bool],
         get_nearby_task_minutes: Callable[[], int],
         get_interrupt_kinds: Callable[[], list[str]],
-        on_save: Callable[[float, float, bool, bool, int, list[str], dict[str, str]], None],
+        on_save: Callable[[float, float, bool, bool, bool, int, list[str], dict[str, str]], None],
     ) -> None:
         self._get_standard_work_hours = get_standard_work_hours
         self._get_overtime_target_hours = get_overtime_target_hours
         self._get_suspend_detection = get_suspend_detection
         self._get_over_estimate_sound = get_over_estimate_sound
+        self._get_carry_over_proposal = get_carry_over_proposal
         self._get_nearby_task_minutes = get_nearby_task_minutes
         self._get_interrupt_kinds = get_interrupt_kinds
         self._on_save = on_save
@@ -56,6 +58,7 @@ class SettingsDialog(DialogMixin):
             )
             self._suspend_checkbox = ui.checkbox("スリープ検知(処理が長く止まったら実行を停止)").mark("settings-suspend")
             self._sound_checkbox = ui.checkbox("見積り超過のとき音を鳴らす").mark("settings-sound")
+            self._proposal_checkbox = ui.checkbox("前日までの未完了を繰越として提案する").mark("settings-proposal")
             self._nearby_input = (
                 ui.number(
                     label="実行記録の追加で前後のタスクを表示する範囲(分。0で非表示)",
@@ -87,6 +90,7 @@ class SettingsDialog(DialogMixin):
         self._overtime_input.value = self._get_overtime_target_hours()
         self._suspend_checkbox.value = self._get_suspend_detection()
         self._sound_checkbox.value = self._get_over_estimate_sound()
+        self._proposal_checkbox.value = self._get_carry_over_proposal()
         self._nearby_input.value = self._get_nearby_task_minutes()
         self._kind_rows = [_KindRow(kind, kind) for kind in self._get_interrupt_kinds()]
         self._render_kinds()
@@ -156,6 +160,7 @@ class SettingsDialog(DialogMixin):
             float(overtime),
             bool(self._suspend_checkbox.value),
             bool(self._sound_checkbox.value),
+            bool(self._proposal_checkbox.value),
             int(nearby),
             kinds,
             renames,

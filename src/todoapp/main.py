@@ -30,6 +30,7 @@ from todoapp.ui.category_kind_dialog import CategoryKindDialog
 from todoapp.ui.category_list_dialog import CategoryListDialog
 from todoapp.ui.category_pick_dialog import CategoryPickDialog
 from todoapp.ui.carry_over_dialog import CarryOverDialog
+from todoapp.ui.carry_over_proposal_dialog import CarryOverProposalDialog
 from todoapp.ui.category_summary_dialog import CategorySummaryDialog
 from todoapp.ui.confirm_dialog import ConfirmDialog
 from todoapp.ui.dialog_base import DialogMixin
@@ -102,6 +103,7 @@ def build_app_ui(
         overtime_target: float,
         suspend_detection: bool,
         over_estimate_sound: bool,
+        carry_over_proposal: bool,
         nearby_task_minutes: int,
         interrupt_kinds: list[str],
         interrupt_kind_renames: dict[str, str],
@@ -112,6 +114,7 @@ def build_app_ui(
         config.overtime_target_hours = overtime_target
         config.suspend_detection = suspend_detection
         config.over_estimate_sound = over_estimate_sound
+        config.carry_over_proposal = carry_over_proposal
         config.nearby_task_minutes = nearby_task_minutes
         config_repository.save(config)
         refresh_all()
@@ -362,6 +365,7 @@ def build_app_ui(
         get_suspend_detection=lambda: config.suspend_detection,
         get_over_estimate_sound=lambda: config.over_estimate_sound,
         next_workday=lambda day, step: service.next_workday(day, step, holidays),
+        propose_carry_over=lambda: propose_carry_over(),
     )
     end_date_dialog = EndDateDialog(service, refresh_all=refresh_all)
     anchor_date_dialog = AnchorDateDialog(service, refresh_all=refresh_all)
@@ -378,6 +382,25 @@ def build_app_ui(
         get_standard_work_hours=lambda: config.standard_work_hours,
         open_group_create=group_create_dialog.open,
     )
+    carry_over_proposal_dialog = CarryOverProposalDialog(service, refresh_all=refresh_all)
+
+    def propose_carry_over() -> None:
+        """起動時・日付変更時に、前日までの未完了の繰越を提案する(今日のメイン画面で、他のダイアログが無い時だけ)。"""
+        today = date.today()
+        if not config.carry_over_proposal:
+            # オフの間も今日を提案済みにし、オンへ戻した直後(起動・日付変更ではない時)には出さない
+            service.mark_carry_over_proposed(today)
+            return
+        if (
+            state.screen is not Screen.MAIN
+            or state.view_date != today
+            or any(dialog.is_open() for dialog in all_dialogs)
+        ):
+            return
+        ids = service.take_carry_over_proposal(today)
+        if ids:
+            carry_over_proposal_dialog.open_for(ids)
+
     carry_over_dialog = CarryOverDialog(on_confirm=lambda target: carry_over_selected_items(target))
 
     def open_carry_over_dialog() -> None:
@@ -395,6 +418,7 @@ def build_app_ui(
         lambda: config.overtime_target_hours,
         lambda: config.suspend_detection,
         lambda: config.over_estimate_sound,
+        lambda: config.carry_over_proposal,
         lambda: config.nearby_task_minutes,
         lambda: config.interrupt_kinds,
         _on_settings_save,
@@ -446,6 +470,7 @@ def build_app_ui(
     settings_dialog.build()
     workday_dialog.build()
     carry_over_dialog.build()
+    carry_over_proposal_dialog.build()
     link_template_dialog.build()
 
     main_root.bind_visibility_from(state, "screen", backward=lambda s: s is Screen.MAIN)
@@ -474,6 +499,7 @@ def build_app_ui(
         settings_dialog,
         workday_dialog,
         carry_over_dialog,
+        carry_over_proposal_dialog,
         link_template_dialog,
     ]
 
