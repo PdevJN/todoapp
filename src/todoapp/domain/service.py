@@ -37,6 +37,8 @@ from todoapp.domain.models import (
     is_finished,
     is_due_today,
     is_skipped,
+    DEFAULT_BREAK_RULE,
+    BreakRule,
     required_break_seconds,
     matches_done_filter,
     resolve_link_url,
@@ -836,7 +838,7 @@ class TodoService:
             total += today_estimate_seconds(item, today) or 0
         return total
 
-    def projected_end(self, now: datetime) -> ProjectedEnd:
+    def projected_end(self, now: datetime, break_rule: BreakRule = DEFAULT_BREAK_RULE) -> ProjectedEnd:
         """今日の残りを全部行った場合に必要な時間。残りの作業・見積り済みの休憩の残り・休憩の不足分。
 
         休憩(区切り、またはコピー除外カテゴリ)は、今日の実績と見積り済みの残りの合計が、作業時間の合計から決まる
@@ -878,7 +880,7 @@ class TodoService:
                 if today_estimate is None and not executed_today:
                     pending_items += 1
         work_total = actual_work + work_remaining
-        shortfall = max(required_break_seconds(work_total) - (actual_break + break_remaining), 0)
+        shortfall = max(required_break_seconds(work_total, break_rule) - (actual_break + break_remaining), 0)
         return ProjectedEnd(work_remaining, break_remaining, float(shortfall), work_total, pending_items)
 
     def work_summary(

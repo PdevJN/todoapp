@@ -797,19 +797,44 @@ def is_skipped(item: TodoItem, today: date) -> bool:
     return item.schedule_type in REPEATING_SCHEDULES and item.skip_date == today
 
 
-# 休憩の必要最低時間(労働時間との関係)。作業時間の合計が6時間ちょうどまでは不要、6時間1秒〜8時間は45分、8時間1秒以上は60分
-BREAK_THRESHOLD_SHORT_SECONDS = 6 * 3600
-BREAK_THRESHOLD_LONG_SECONDS = 8 * 3600
-BREAK_SHORT_SECONDS = 45 * 60
-BREAK_LONG_SECONDS = 60 * 60
+@dataclass(frozen=True)
+class BreakRule:
+    """休憩の必要最低時間の決まり。作業時間の合計が`short_threshold_hours`ちょうどまでは不要、
+    それを超え`long_threshold_hours`ちょうどまでは`short_break_minutes`、超えたら`long_break_minutes`。"""
+
+    short_threshold_hours: float = 6.0
+    long_threshold_hours: float = 8.0
+    short_break_minutes: int = 45
+    long_break_minutes: int = 60
 
 
-def required_break_seconds(work_seconds: float) -> int:
-    """作業時間の合計から、必要な休憩の最低時間(秒)を返す。6時間・8時間ちょうどは下の区分に含める。"""
-    if work_seconds > BREAK_THRESHOLD_LONG_SECONDS:
-        return BREAK_LONG_SECONDS
-    if work_seconds > BREAK_THRESHOLD_SHORT_SECONDS:
-        return BREAK_SHORT_SECONDS
+DEFAULT_BREAK_RULE = BreakRule()
+MAX_BREAK_THRESHOLD_HOURS = 24.0
+MAX_BREAK_MINUTES = 480
+
+
+def validate_break_rule(rule: BreakRule) -> str | None:
+    """休憩の決まりの検証。問題があれば警告の文言、無ければ`None`。"""
+    if not 0 < rule.short_threshold_hours <= MAX_BREAK_THRESHOLD_HOURS:
+        return f"基準1は0より大きく{MAX_BREAK_THRESHOLD_HOURS:g}時間以下にしてください"
+    if not 0 < rule.long_threshold_hours <= MAX_BREAK_THRESHOLD_HOURS:
+        return f"基準2は0より大きく{MAX_BREAK_THRESHOLD_HOURS:g}時間以下にしてください"
+    if rule.short_threshold_hours > rule.long_threshold_hours:
+        return "基準1は基準2以下にしてください"
+    for minutes in (rule.short_break_minutes, rule.long_break_minutes):
+        if not 0 <= minutes <= MAX_BREAK_MINUTES:
+            return f"休む時間は0以上{MAX_BREAK_MINUTES}分以下にしてください"
+    if rule.short_break_minutes > rule.long_break_minutes:
+        return "基準1を超えたときの休みは、基準2を超えたときの休み以下にしてください"
+    return None
+
+
+def required_break_seconds(work_seconds: float, rule: BreakRule = DEFAULT_BREAK_RULE) -> int:
+    """作業時間の合計から、必要な休憩の最低時間(秒)を返す。基準ちょうどは下の区分に含める。"""
+    if work_seconds > rule.long_threshold_hours * 3600:
+        return rule.long_break_minutes * 60
+    if work_seconds > rule.short_threshold_hours * 3600:
+        return rule.short_break_minutes * 60
     return 0
 
 

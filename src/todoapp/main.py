@@ -11,7 +11,7 @@ import httpx2
 from nicegui import app, ui
 from nicegui.events import ValueChangeEventArguments
 
-from todoapp.domain.models import DoneFilter
+from todoapp.domain.models import BreakRule, DoneFilter
 from todoapp.domain.service import AliveStore, TodoService
 from todoapp.repository.alive_repository import AliveRepository
 from todoapp.repository.config_repository import (
@@ -105,6 +105,7 @@ def build_app_ui(
         over_estimate_sound: bool,
         carry_over_proposal: bool,
         nearby_task_minutes: int,
+        break_rule: BreakRule,
         interrupt_kinds: list[str],
         interrupt_kind_renames: dict[str, str],
     ) -> None:
@@ -116,6 +117,7 @@ def build_app_ui(
         config.over_estimate_sound = over_estimate_sound
         config.carry_over_proposal = carry_over_proposal
         config.nearby_task_minutes = nearby_task_minutes
+        config.break_rule = break_rule
         config_repository.save(config)
         refresh_all()
 
@@ -364,6 +366,7 @@ def build_app_ui(
         get_standard_work_hours=lambda: config.standard_work_hours,
         get_suspend_detection=lambda: config.suspend_detection,
         get_over_estimate_sound=lambda: config.over_estimate_sound,
+        get_break_rule=lambda: config.break_rule,
         next_workday=lambda day, step: service.next_workday(day, step, holidays),
         propose_carry_over=lambda: propose_carry_over(),
     )
@@ -422,6 +425,7 @@ def build_app_ui(
         lambda: config.carry_over_proposal,
         lambda: config.nearby_task_minutes,
         lambda: config.interrupt_kinds,
+        lambda: config.break_rule,
         _on_settings_save,
     )
     record_timeline_dialog = RecordTimelineDialog(service, refresh_all=refresh_all)

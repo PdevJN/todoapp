@@ -5,7 +5,13 @@ from dataclasses import dataclass
 
 from nicegui import ui
 
-from todoapp.domain.models import INTERRUPT_KIND_MAX_LENGTH, INTERRUPT_KINDS_MAX_COUNT, validate_interrupt_kinds
+from todoapp.domain.models import (
+    INTERRUPT_KIND_MAX_LENGTH,
+    INTERRUPT_KINDS_MAX_COUNT,
+    BreakRule,
+    validate_break_rule,
+    validate_interrupt_kinds,
+)
 from todoapp.repository.config_repository import MAX_NEARBY_TASK_MINUTES, MAX_OVERTIME_TARGET_HOURS
 from todoapp.ui.dialog_base import DialogMixin
 
@@ -33,7 +39,8 @@ class SettingsDialog(DialogMixin):
         get_carry_over_proposal: Callable[[], bool],
         get_nearby_task_minutes: Callable[[], int],
         get_interrupt_kinds: Callable[[], list[str]],
-        on_save: Callable[[float, float, bool, bool, bool, int, list[str], dict[str, str]], None],
+        get_break_rule: Callable[[], BreakRule],
+        on_save: Callable[[float, float, bool, bool, bool, int, BreakRule, list[str], dict[str, str]], None],
     ) -> None:
         self._get_standard_work_hours = get_standard_work_hours
         self._get_overtime_target_hours = get_overtime_target_hours
@@ -42,11 +49,12 @@ class SettingsDialog(DialogMixin):
         self._get_carry_over_proposal = get_carry_over_proposal
         self._get_nearby_task_minutes = get_nearby_task_minutes
         self._get_interrupt_kinds = get_interrupt_kinds
+        self._get_break_rule = get_break_rule
         self._on_save = on_save
         self._kind_rows: list[_KindRow] = []
 
     def build(self) -> None:
-        with ui.dialog() as self.dialog, ui.card().classes("w-80 gap-2"):
+        with ui.dialog() as self.dialog, ui.card().classes("w-96 gap-2"):
             ui.label("設定").classes("text-lg font-bold")
             self._hours_input = ui.number(
                 label="標準労働時間(時間)", min=0.1, max=_MAX_WORK_HOURS, step=0.1, format="%.1f"
@@ -70,6 +78,14 @@ class SettingsDialog(DialogMixin):
                 .classes("w-full")
                 .mark("settings-nearby")
             )
+            ui.label("休憩").classes("text-sm font-bold text-gray-600 mt-2")
+            ui.label("作業時間が基準を超えたら、終了予定にそのぶんの休憩を見込みます").classes("text-xs text-gray-500")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._break_short_hours = self._break_input("基準1(時間)", 0.5, "settings-break-short-hours", 1)
+                self._break_short_minutes = self._break_input("基準1を超えたら休む(分)", 5, "settings-break-short-minutes", 0)
+            with ui.row().classes("w-full no-wrap gap-2"):
+                self._break_long_hours = self._break_input("基準2(時間)", 0.5, "settings-break-long-hours", 1)
+                self._break_long_minutes = self._break_input("基準2を超えたら休む(分)", 5, "settings-break-long-minutes", 0)
             ui.label("割り込みの種類").classes("text-sm font-bold text-gray-600 mt-2")
             ui.label("並び順は割り振りのボタン・集計の順。名前を変えると、その種類の記録も揃えます").classes(
                 "text-xs text-gray-500"
@@ -85,7 +101,16 @@ class SettingsDialog(DialogMixin):
                 ui.button("キャンセル", on_click=self.dialog.close).props("flat")
                 ui.button("保存", on_click=self._save)
 
+    @staticmethod
+    def _break_input(label: str, step: float, mark: str, precision: int) -> ui.number:
+        return ui.number(label=label, min=0, step=step, precision=precision).classes("grow w-0").mark(mark)
+
     def open(self) -> None:
+        rule = self._get_break_rule()
+        self._break_short_hours.value = rule.short_threshold_hours
+        self._break_long_hours.value = rule.long_threshold_hours
+        self._break_short_minutes.value = rule.short_break_minutes
+        self._break_long_minutes.value = rule.long_break_minutes
         self._hours_input.value = self._get_standard_work_hours()
         self._overtime_input.value = self._get_overtime_target_hours()
         self._suspend_checkbox.value = self._get_suspend_detection()
@@ -145,6 +170,20 @@ class SettingsDialog(DialogMixin):
         if nearby is None or not 0 <= nearby <= MAX_NEARBY_TASK_MINUTES:
             ui.notify(f"前後のタスクの範囲は0以上{MAX_NEARBY_TASK_MINUTES}以下で入力してください", type="warning")
             return
+        fields = (self._break_short_hours, self._break_long_hours, self._break_short_minutes, self._break_long_minutes)
+        if any(field.value is None for field in fields):
+            ui.notify("休憩の欄に数字を入れてください", type="warning")
+            return
+        break_rule = BreakRule(
+            float(self._break_short_hours.value),
+            float(self._break_long_hours.value),
+            int(self._break_short_minutes.value),
+            int(self._break_long_minutes.value),
+        )
+        break_error = validate_break_rule(break_rule)
+        if break_error is not None:
+            ui.notify(break_error, type="warning")
+            return
         kinds = [row.value.strip() for row in self._kind_rows]
         error = validate_interrupt_kinds(kinds)
         if error is not None:
@@ -162,6 +201,7 @@ class SettingsDialog(DialogMixin):
             bool(self._sound_checkbox.value),
             bool(self._proposal_checkbox.value),
             int(nearby),
+            break_rule,
             kinds,
             renames,
         )

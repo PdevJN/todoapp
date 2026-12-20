@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from todoapp.domain.models import DEFAULT_INTERRUPT_KINDS
+from todoapp.domain.models import DEFAULT_BREAK_RULE, DEFAULT_INTERRUPT_KINDS, BreakRule, validate_break_rule
 from todoapp.repository.safe_io import atomic_write_text, quarantine
 
 Theme = Literal["auto", "light", "dark"]
@@ -17,6 +18,7 @@ DEFAULT_OVERTIME_TARGET_HOURS = 20.0
 MAX_OVERTIME_TARGET_HOURS = 744.0  # 31日×24時間
 DEFAULT_NEARBY_TASK_MINUTES = 30
 MAX_NEARBY_TASK_MINUTES = 1440  # 1日
+_BREAK_RULE_KEYS = ("break_short_threshold_hours", "break_long_threshold_hours", "break_short_minutes", "break_long_minutes")
 
 def _parse_theme(value: Any) -> Theme:
     if value == "light":
@@ -46,6 +48,20 @@ def _parse_overtime_target_hours(value: Any) -> float:
     if not 0 <= value <= MAX_OVERTIME_TARGET_HOURS:
         return DEFAULT_OVERTIME_TARGET_HOURS
     return float(value)
+
+
+def _parse_break_rule(raw: dict[str, Any]) -> BreakRule:
+    """休憩の決まり。4項目のどれかが無い・不正、または組み合わせが不正なときは全て既定に戻す。"""
+    values: list[float] = []
+    for key in _BREAK_RULE_KEYS:
+        value = raw.get(key)
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+            return DEFAULT_BREAK_RULE
+        values.append(float(value))
+    if values[2] != int(values[2]) or values[3] != int(values[3]):
+        return DEFAULT_BREAK_RULE
+    rule = BreakRule(values[0], values[1], int(values[2]), int(values[3]))
+    return DEFAULT_BREAK_RULE if validate_break_rule(rule) is not None else rule
 
 
 def _parse_suspend_detection(value: Any) -> bool:
@@ -106,6 +122,7 @@ class AppConfig:
     over_estimate_sound: bool = True  # 見積り超過の通知で音を鳴らすか
     carry_over_proposal: bool = True  # 前日までの未完了を、起動時・日付変更時に繰越として提案するか
     nearby_task_minutes: int = DEFAULT_NEARBY_TASK_MINUTES  # 実行記録の追加で、前後に表示するタスクの範囲(分。0で表示しない)
+    break_rule: BreakRule = DEFAULT_BREAK_RULE  # 休憩の必要最低時間の決まり(終了予定の計算に使う)
     interrupt_kinds: list[str] = field(default_factory=lambda: list(DEFAULT_INTERRUPT_KINDS))  # 割り込みの種類(編集画面は別途)
 
 
@@ -132,6 +149,7 @@ class ConfigRepository:
             over_estimate_sound=_parse_over_estimate_sound(raw.get("over_estimate_sound")),
             carry_over_proposal=_parse_carry_over_proposal(raw.get("carry_over_proposal")),
             nearby_task_minutes=_parse_nearby_task_minutes(raw.get("nearby_task_minutes")),
+            break_rule=_parse_break_rule(raw),
             interrupt_kinds=_parse_interrupt_kinds(raw.get("interrupt_kinds")),
         )
 
@@ -145,6 +163,10 @@ class ConfigRepository:
             "over_estimate_sound": config.over_estimate_sound,
             "carry_over_proposal": config.carry_over_proposal,
             "nearby_task_minutes": config.nearby_task_minutes,
+            "break_short_threshold_hours": config.break_rule.short_threshold_hours,
+            "break_long_threshold_hours": config.break_rule.long_threshold_hours,
+            "break_short_minutes": config.break_rule.short_break_minutes,
+            "break_long_minutes": config.break_rule.long_break_minutes,
             "interrupt_kinds": config.interrupt_kinds,
         }
         atomic_write_text(self._path, json.dumps(payload, ensure_ascii=False, indent=2))

@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from test.domain.test_service import _service
-from todoapp.domain.models import ScheduleType, TodoItem, required_break_seconds
+from todoapp.domain.models import BreakRule, ScheduleType, TodoItem, required_break_seconds, validate_break_rule
 
 TODAY = date(2026, 8, 30)
 H = 3600
@@ -22,6 +22,45 @@ def _today_estimate(item: TodoItem, hours: float) -> None:
 )
 def test_required_break_boundaries(work_seconds: float, expected: int) -> None:
     assert required_break_seconds(work_seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("work_seconds", "expected"),
+    [(5 * H, 0), (5 * H + 1, 30 * 60), (9 * H, 30 * 60), (9 * H + 1, 90 * 60)],
+)
+def test_required_break_uses_the_given_rule(work_seconds: float, expected: int) -> None:
+    assert required_break_seconds(work_seconds, BreakRule(5.0, 9.0, 30, 90)) == expected
+
+
+@pytest.mark.parametrize(
+    ("rule", "message"),
+    [
+        (BreakRule(10, 8, 45, 60), "基準1は基準2以下"),
+        (BreakRule(0, 8, 45, 60), "基準1は0より大きく"),
+        (BreakRule(6, 25, 45, 60), "基準2は0より大きく"),
+        (BreakRule(6, 8, 45, 500), "休む時間は0以上"),
+        (BreakRule(6, 8, 60, 45), "基準1を超えたときの休み"),
+    ],
+)
+def test_validate_break_rule_rejects_bad_rules(rule: BreakRule, message: str) -> None:
+    error = validate_break_rule(rule)
+    assert error is not None and message in error
+
+
+def test_validate_break_rule_accepts_default_and_equal_values() -> None:
+    assert validate_break_rule(BreakRule()) is None
+    assert validate_break_rule(BreakRule(8, 8, 60, 60)) is None
+
+
+def test_projected_end_uses_the_given_break_rule() -> None:
+    service, _, clock = _service()
+    _today_estimate(service.add_item("開発", ScheduleType.DAILY, TODAY), 7.0)
+
+    default = service.projected_end(clock())
+    custom = service.projected_end(clock(), BreakRule(8.0, 9.0, 30, 60))
+
+    assert default.break_shortfall == 45 * 60
+    assert custom.break_shortfall == 0  # 7時間は新しい基準1(8時間)以下
 
 
 def test_nothing_to_do_projects_nothing() -> None:
