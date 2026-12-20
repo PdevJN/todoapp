@@ -28,6 +28,7 @@ from todoapp.domain.models import (
     TodoItem,
     ordered_groups,
     can_carry_over,
+    can_propose_carry_over,
     carry_over_target,
     is_category_expired,
     is_break_item,
@@ -212,6 +213,7 @@ class TodoService:
         self._data = repository.load()
         self._history = UndoHistory()
         self._recent_group_ids: list[str] = []  # 最近割り当てたグループ(メモリのみ)
+        self._proposed_date: date | None = None  # 繰越を提案した日(メモリのみ。全画面で共有)
         self._undo_depth = 0
         self._holidays: Mapping[date, str] = {}  # 稼働日の判定に使う祝日データ。未設定の間は土日だけを除く
 
@@ -711,23 +713,48 @@ class TodoService:
             if item.id in ids and can_carry_over(item, today, self.remaining_seconds(item.id))
         ]
 
+    def carry_over_proposals(self, today: date) -> list[str]:
+        """前日以前に終わらなかった当日のアイテムのid(`can_propose_carry_over()`)。見積りの有無は問わない。"""
+        return [item.id for item in self._data.items if can_propose_carry_over(item, today)]
+
+    def take_carry_over_proposal(self, today: date) -> list[str]:
+        """今日まだ提案していなければ、提案する対象のidを返して今日を提案済みにする。対象が無ければ消費しない。"""
+        if self._proposed_date == today:
+            return []
+        ids = self.carry_over_proposals(today)
+        if ids:
+            self._proposed_date = today
+        return ids
+
+    def mark_carry_over_proposed(self, today: date) -> None:
+        """今日を提案済みにする(提案をオフにしている間に使い、オンへ戻した直後に提案が出ないようにする)。"""
+        self._proposed_date = today
+
     def carry_over_next_day(self, today: date) -> date:
         """基準日が今日のアイテムの繰越先: 今日より後の最初の稼働日。1年以内に無ければ翌日。"""
         return self.next_workday(today, 1, self._holidays) or today + timedelta(days=1)
 
     @undoable("繰越")
-    def carry_over(self, item_ids: Iterable[str], today: date, target: date | None = None) -> list[str]:
+    def carry_over(
+        self, item_ids: Iterable[str], today: date, target: date | None = None, *, proposal: bool = False
+    ) -> list[str]:
         """未完了で見積りが残っている当日のアイテムを次の日へ繰り越し、繰り越したidを返す(対象外は変更しない)。
 
         `target`を指定すると、その日へ繰り越す(基準日が`target`以降のアイテムは対象外)。
         省略すると、基準日が過去なら今日、今日なら次の稼働日(`carry_over_next_day()`)へ繰り越す。
         見積りと累積はそのままなので、残り時間は繰越先でも続く。実行中なら停止する(記録は残す)。
+        `proposal`なら、見積りの有無を問わない提案の対象(`can_propose_carry_over()`)を繰り越す。
         """
         ids = set(item_ids)
         carried: list[str] = []
         next_day = self.carry_over_next_day(today)
         for item in self._data.items:
-            if item.id not in ids or not can_carry_over(item, today, self.remaining_seconds(item.id)):
+            if item.id not in ids:
+                continue
+            if proposal:
+                if not can_propose_carry_over(item, today):
+                    continue
+            elif not can_carry_over(item, today, self.remaining_seconds(item.id)):
                 continue
             destination = carry_over_target(item, today, next_day) if target is None else target
             if destination <= item.anchor_date:

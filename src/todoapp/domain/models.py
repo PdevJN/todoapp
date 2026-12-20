@@ -852,6 +852,16 @@ def can_carry_over(item: TodoItem, today: date, remaining_seconds: float) -> boo
     )
 
 
+def can_propose_carry_over(item: TodoItem, today: date) -> bool:
+    """前日以前に終わらなかった当日のアイテムを、今日への繰越として提案できるか。見積りの有無は問わない。"""
+    return (
+        item.schedule_type is ScheduleType.ONE_TIME
+        and not is_done(item, today)
+        and not is_divider(item)
+        and item.anchor_date < today
+    )
+
+
 def carry_over_target(item: TodoItem, today: date, next_workday: date) -> date:
     """繰越先の日。基準日が過去なら今日(休日でも)、今日なら`next_workday`(今日より後の最初の稼働日)。"""
     return today if item.anchor_date < today else next_workday

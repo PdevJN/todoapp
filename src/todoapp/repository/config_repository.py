@@ -57,6 +57,11 @@ def _parse_over_estimate_sound(value: Any) -> bool:
     return value is not False
 
 
+def _parse_carry_over_proposal(value: Any) -> bool:
+    # 既定は有効。明示的にFalseのときだけ無効にする
+    return value is not False
+
+
 def _parse_nearby_task_minutes(value: Any) -> int:
     # boolはintのサブクラスのため除外する。0は有効(前後のタスクを表示しない)
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_NEARBY_TASK_MINUTES:
@@ -99,6 +104,7 @@ class AppConfig:
     overtime_target_hours: float = DEFAULT_OVERTIME_TARGET_HOURS  # 月の残業時間の目標(時間)
     suspend_detection: bool = False  # スリープ等で処理が止まった場合に実行を停止するか
     over_estimate_sound: bool = True  # 見積り超過の通知で音を鳴らすか
+    carry_over_proposal: bool = True  # 前日までの未完了を、起動時・日付変更時に繰越として提案するか
     nearby_task_minutes: int = DEFAULT_NEARBY_TASK_MINUTES  # 実行記録の追加で、前後に表示するタスクの範囲(分。0で表示しない)
     interrupt_kinds: list[str] = field(default_factory=lambda: list(DEFAULT_INTERRUPT_KINDS))  # 割り込みの種類(編集画面は別途)
 
@@ -124,6 +130,7 @@ class ConfigRepository:
             overtime_target_hours=_parse_overtime_target_hours(raw.get("overtime_target_hours")),
             suspend_detection=_parse_suspend_detection(raw.get("suspend_detection")),
             over_estimate_sound=_parse_over_estimate_sound(raw.get("over_estimate_sound")),
+            carry_over_proposal=_parse_carry_over_proposal(raw.get("carry_over_proposal")),
             nearby_task_minutes=_parse_nearby_task_minutes(raw.get("nearby_task_minutes")),
             interrupt_kinds=_parse_interrupt_kinds(raw.get("interrupt_kinds")),
         )
@@ -136,6 +143,7 @@ class ConfigRepository:
             "overtime_target_hours": config.overtime_target_hours,
             "suspend_detection": config.suspend_detection,
             "over_estimate_sound": config.over_estimate_sound,
+            "carry_over_proposal": config.carry_over_proposal,
             "nearby_task_minutes": config.nearby_task_minutes,
             "interrupt_kinds": config.interrupt_kinds,
         }

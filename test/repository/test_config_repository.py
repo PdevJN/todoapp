@@ -240,3 +240,18 @@ def test_invalid_interrupt_kinds_fall_back_to_default(tmp_path: Path) -> None:
     for invalid in ("会議", [], [""], ["a", 3], ["a", "a"], None, 5):
         path.write_text(json.dumps({"interrupt_kinds": invalid}), encoding="utf-8")
         assert ConfigRepository(path=path).load().interrupt_kinds == ["会議", "仕事", "調整", "会話"]
+
+
+def test_carry_over_proposal_is_enabled_by_default_and_roundtrips(tmp_path: Path) -> None:
+    repository = ConfigRepository(path=tmp_path / "config.json")
+    assert repository.load().carry_over_proposal is True
+    repository.save(AppConfig(carry_over_proposal=False))
+    assert repository.load().carry_over_proposal is False
+
+
+def test_load_falls_back_to_enabled_for_invalid_carry_over_proposal(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    invalid: object
+    for invalid in ("no", 0, None, []):
+        path.write_text(json.dumps({"carry_over_proposal": invalid}), encoding="utf-8")
+        assert ConfigRepository(path=path).load().carry_over_proposal is True

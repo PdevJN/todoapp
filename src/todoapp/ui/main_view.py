@@ -37,6 +37,7 @@ class MainView:
         get_suspend_detection: Callable[[], bool],
         get_over_estimate_sound: Callable[[], bool],
         next_workday: Callable[[date, int], date | None],
+        propose_carry_over: Callable[[], None],
     ) -> None:
         self._service = service
         self._state = state
@@ -51,6 +52,7 @@ class MainView:
         self._get_suspend_detection = get_suspend_detection
         self._get_over_estimate_sound = get_over_estimate_sound
         self._next_workday = next_workday
+        self._propose_carry_over = propose_carry_over
         # 見積り超過の通知用: 見守り中のアイテムと、前回の超過状態(通常の見積り, 本日の見積り)
         self._alert_item_id: str | None = None
         self._alert_over: tuple[bool, bool] = (False, False)
@@ -321,6 +323,7 @@ class MainView:
 
     def _tick(self) -> None:
         self._watch_running()
+        self._propose_carry_over()
         # 0:00の日付変更・Undoで消えた分・祝日や稼働日の設定の変更を拾う(サービスは全画面で共有するため、
         # 別の画面のUndoなどで変わった分は、先に拾った画面だけが再描画される)
         if self._service.apply_daily_estimates(date.today()):
