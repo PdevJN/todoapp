@@ -34,6 +34,9 @@ _OVER_CLASS = "text-red-600"
 _UNDER_CLASS = "text-green-600"
 _GAP_OVER_CLASS = "text-red-600"
 _GAP_UNDER_CLASS = "text-blue-600"
+_BY_ITEM = "item"
+_BY_CATEGORY = "category"
+_BY_LABELS = {_BY_ITEM: "アイテム別", _BY_CATEGORY: "カテゴリ別"}
 _FIRST_WEEKDAY: dict[WeekStart, int] = {"monday": 0, "sunday": 6}  # date.weekday()の番号
 
 # 系列データのsecondsを`HH:MM:SS`で表示する。値の無い日(null)は行を出さない
@@ -113,6 +116,7 @@ class WorkSummaryPanel:
         self._built = False
         self._suppress_events = False
         self._mode = _MODE_MONTH
+        self._breakdown_by = _BY_ITEM  # 週のアイテム別・カテゴリ別の切り替え(開くたびにアイテム別。保存しない)
         self._show_off_days = False  # 週の日別の表で休みの日の行を出すか(開くたびに隠す。保存しない)
         self._month_start = date.today().replace(day=1)
         self._period = month_bounds(self._month_start.year, self._month_start.month)
@@ -151,6 +155,7 @@ class WorkSummaryPanel:
                 self._chart_empty_label = ui.label("この期間の記録はありません").classes("text-gray-400 italic")
             self._summary_container = ui.column().classes("w-full gap-0")
             self._daily_container = ui.column().classes("w-full gap-0")
+            self._week_breakdown_container = ui.column().classes("w-full gap-0")
             self._breakdown_container = ui.column().classes("w-full gap-0")
             self._recent_container = ui.column().classes("w-full gap-0")
             # 稼働日は専用の設定画面で変える(閉じるとrefresh_all()で集計も描き直す)
@@ -166,6 +171,7 @@ class WorkSummaryPanel:
         self._period = month_bounds(self._month_start.year, self._month_start.month)
         self._week_anchor = date.today()
         self._show_off_days = False
+        self._breakdown_by = _BY_ITEM
         self._suppress_events = True
         try:
             self._mode_toggle.set_value(_MODE_MONTH)
@@ -199,6 +205,7 @@ class WorkSummaryPanel:
         summary = self._service.work_summary(start, end, self._holidays, self._get_standard_work_hours())
         self._render_summary(summary)
         self._render_daily(summary)
+        self._render_week_breakdown(start, end)
         self._render_breakdown(summary)
         self._render_recent_months(end)
         self._update_chart(summary)
@@ -393,6 +400,51 @@ class WorkSummaryPanel:
             ui.label(cells[3]).classes("w-20 text-right font-mono" + weight + sign_class(gap, _GAP_UNDER_CLASS))
             ui.label(cells[4]).classes("w-20 text-right font-mono" + weight + sign_class(overtime, ""))
         return row
+
+    def _render_week_breakdown(self, start: date, end: date) -> None:
+        """週のときだけ、アイテム別・カテゴリ別の見積り・実績・GAPと合計を表示する。"""
+        self._week_breakdown_container.clear()
+        self._week_breakdown_container.set_visibility(self._mode == _MODE_WEEK)
+        if self._mode != _MODE_WEEK:
+            return
+        rows = self._service.work_breakdown(start, end, self._breakdown_by)
+        with self._week_breakdown_container:
+            with ui.row().classes("items-center gap-2 mt-2"):
+                ui.toggle(_BY_LABELS, value=self._breakdown_by, on_change=self._on_breakdown_by_change).props(
+                    "dense"
+                ).mark("work-breakdown-by")
+                with ui.icon("info", size="xs").classes("text-gray-400"):
+                    ui.tooltip("GAPは、その行に見積りがあった日だけの 実績 − 見積り の和(日別のGAPの合計とは一致しないことがあります)")
+            if not rows:
+                ui.label("この週の記録はありません").classes("text-gray-400 italic")
+                return
+            self._daily_row(("名前", "見積り", "実績", "GAP", ""), header=True)
+            for index, row in enumerate(rows):
+                self._daily_row(
+                    (
+                        row.name,
+                        "-" if row.estimate_seconds is None else format_hhmm(row.estimate_seconds),
+                        format_hhmm(row.actual_seconds),
+                        "-" if row.gap_seconds is None else format_signed_hhmm(row.gap_seconds),
+                        "",
+                    ),
+                    gap=row.gap_seconds,
+                ).mark(f"work-breakdown-row-{index}")
+            estimated = [row for row in rows if row.estimate_seconds is not None]
+            self._daily_row(
+                (
+                    "合計",
+                    format_hhmm(sum(row.estimate_seconds or 0 for row in estimated)) if estimated else "-",
+                    format_hhmm(sum(row.actual_seconds for row in rows)),
+                    format_signed_hhmm(sum(row.gap_seconds or 0.0 for row in estimated)) if estimated else "-",
+                    "",
+                ),
+                bold=True,
+            ).mark("work-breakdown-total")
+
+    def _on_breakdown_by_change(self, e: ValueChangeEventArguments[str]) -> None:
+        self._breakdown_by = e.value
+        self.refresh()
 
     def _render_breakdown(self, summary: WorkSummary) -> None:
         """期間指定のときだけ、月ごとの内訳と通算(通算の行は色を付けない)を表示する。"""

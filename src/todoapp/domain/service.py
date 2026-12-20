@@ -44,7 +44,14 @@ from todoapp.domain.models import (
 )
 from todoapp.domain.estimate_suggestion import EstimateSuggestion, suggest_today_estimate
 from todoapp.domain.undo import Snapshot, UndoHistory
-from todoapp.domain.work_summary import WorkSummary, build_work_summary, is_workday, next_workday
+from todoapp.domain.work_summary import (
+    BreakdownRow,
+    WorkSummary,
+    build_breakdown,
+    build_work_summary,
+    is_workday,
+    next_workday,
+)
 
 
 def undoable[**P, R](
@@ -899,6 +906,49 @@ class TodoService:
             actuals=actuals,
             workweek=self._data.workweek,
         )
+
+    def work_breakdown(self, start: date, end: date, by: str) -> list[BreakdownRow]:
+        """期間のアイテム別(`by="item"`)・カテゴリ別(`"category"`)の見積り・実績。手動記録・割り込みはアイテム別では1行にまとめる。"""
+        now = self._clock()
+        items = {item.id: item for item in self._data.items}
+        categories = {c.id: c.name for c in self._data.categories}
+        names: dict[str, str] = {}
+        estimates: dict[str, dict[date, int]] = {}
+        actuals: dict[str, dict[date, float]] = {}
+
+        def category_key(category_id: str | None) -> str:
+            key = category_id if category_id in categories else ""
+            names[key] = categories.get(key, "未定")
+            return key
+
+        for entry in self._data.estimate_history:
+            if not start <= entry.day <= end:
+                continue
+            item = items.get(entry.item_id)
+            if by == "category":
+                key = category_key(item.category_id if item is not None else None)
+            else:
+                key = entry.item_id
+                names.setdefault(key, item.name if item is not None else "(削除済み)")
+            days = estimates.setdefault(key, {})
+            days[entry.day] = days.get(entry.day, 0) + entry.seconds
+        for record in self._data.records:
+            day = record.start_time.date()
+            if not start <= day <= end:
+                continue
+            if by == "category":
+                category = self.category_for_record(record)
+                key = category_key(category.id if category is not None else None)
+            elif record.manual:
+                key = "manual"
+                names[key] = "手動・割り込み"
+            else:
+                key = record.item_id
+                item = items.get(key)
+                names[key] = item.name if item is not None else f"{record.item_name}(削除済み)"
+            days_actual = actuals.setdefault(key, {})
+            days_actual[day] = days_actual.get(day, 0.0) + record.elapsed_seconds(now)
+        return build_breakdown(names, estimates, actuals)
 
     def set_holidays(self, holidays: Mapping[date, str]) -> None:
         """稼働日の判定に使う祝日データを持たせる。画面を開くときと、祝日の手動更新の後に渡す。"""
