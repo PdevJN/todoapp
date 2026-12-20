@@ -97,11 +97,14 @@ def format_suggestion_tip(suggestion: EstimateSuggestion) -> str:
     return "\n".join(lines)
 
 
-def format_projected_end(now: datetime, remaining_seconds: float) -> str:
-    """今日の残りを全部行った場合の終了予定時刻の表示。日をまたぐ場合は`翌`を付ける(分未満は四捨五入)。"""
+def format_projected_end(now: datetime, remaining_seconds: float, break_shortfall_seconds: float = 0.0) -> str:
+    """今日の残りを全部行った場合の終了予定時刻の表示。日をまたぐ場合は`翌`を付ける(分未満は四捨五入)。
+    休憩が足りない分(`remaining_seconds`に含まれる)があれば、`(休憩不足 45分)`を添える。"""
     end = now + timedelta(seconds=round(remaining_seconds / 60) * 60)
     prefix = "" if end.date() == now.date() else "翌" if (end.date() - now.date()).days == 1 else f"{(end.date() - now.date()).days}日後 "
-    return f"終了予定 {prefix}{end:%H:%M}"
+    text = f"終了予定 {prefix}{end:%H:%M}"
+    shortfall_minutes = round(break_shortfall_seconds / 60)
+    return f"{text}(休憩不足 {format_estimate(shortfall_minutes / 60)})" if shortfall_minutes > 0 else text
 
 
 def format_gap(gap_seconds: float | None) -> str:

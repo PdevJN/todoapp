@@ -8,7 +8,7 @@ from nicegui.elements.dark_mode import DarkMode
 from nicegui.elements.fab import FabAction
 from nicegui.events import GenericEventArguments, SortableEventArguments, ValueChangeEventArguments
 
-from todoapp.domain.models import DIFFICULTY_COLORS, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, required_break_seconds, today_estimate_seconds, validate_item_name
+from todoapp.domain.models import DIFFICULTY_COLORS, BreakRule, DIFFICULTY_LABELS, ITEM_NAME_MAX_LENGTH, DoneFilter, ScheduleType, TodoItem, expired_category_tooltip, group_path, is_category_expired, is_done, is_skipped, matches_done_filter, needs_estimate, required_break_seconds, today_estimate_seconds, validate_item_name
 from todoapp.domain.service import GroupSummary, TodoService
 from todoapp.repository.config_repository import Theme
 from todoapp.ui.alert_sound import play_alert_sound
@@ -36,6 +36,7 @@ class MainView:
         get_standard_work_hours: Callable[[], float],
         get_suspend_detection: Callable[[], bool],
         get_over_estimate_sound: Callable[[], bool],
+        get_break_rule: Callable[[], BreakRule],
         next_workday: Callable[[date, int], date | None],
         propose_carry_over: Callable[[], None],
     ) -> None:
@@ -51,6 +52,7 @@ class MainView:
         self._get_standard_work_hours = get_standard_work_hours
         self._get_suspend_detection = get_suspend_detection
         self._get_over_estimate_sound = get_over_estimate_sound
+        self._get_break_rule = get_break_rule
         self._next_workday = next_workday
         self._propose_carry_over = propose_carry_over
         # 見積り超過の通知用: 見守り中のアイテムと、前回の超過状態(通常の見積り, 本日の見積り)
@@ -450,7 +452,7 @@ class MainView:
         if label is None:
             return
         now = datetime.now()
-        projected = self._service.projected_end(now)
+        projected = self._service.projected_end(now, self._get_break_rule())
         has_remaining = projected.total_remaining > 0
         visible = self._state.view_date == now.date() and (has_remaining or projected.pending_items > 0)
         label.set_visibility(visible)
@@ -462,7 +464,7 @@ class MainView:
             if self._projected_end_tooltip is not None:
                 self._projected_end_tooltip.set_text("未完了のアイテムに本日の見積りが無いため、終了予定を計算できません")
             return
-        label.set_text(format_projected_end(now, projected.total_remaining))
+        label.set_text(format_projected_end(now, projected.total_remaining, projected.break_shortfall))
         if self._projected_end_tooltip is not None:
             lines = [f"残り作業 {format_estimate(projected.work_remaining / 3600)}"]
             if projected.break_remaining > 0:
@@ -470,7 +472,7 @@ class MainView:
             if projected.break_shortfall > 0:
                 lines.append(
                     f"休憩の不足 {format_estimate(projected.break_shortfall / 3600)}"
-                    f"(作業 {format_estimate(projected.work_total / 3600)} → {format_estimate(required_break_seconds(projected.work_total) / 3600)}以上)"
+                    f"(作業 {format_estimate(projected.work_total / 3600)} → {format_estimate(required_break_seconds(projected.work_total, self._get_break_rule()) / 3600)}以上)"
                 )
             self._projected_end_tooltip.set_text("\n".join(lines))
 

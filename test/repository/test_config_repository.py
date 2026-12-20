@@ -255,3 +255,36 @@ def test_load_falls_back_to_enabled_for_invalid_carry_over_proposal(tmp_path: Pa
     for invalid in ("no", 0, None, []):
         path.write_text(json.dumps({"carry_over_proposal": invalid}), encoding="utf-8")
         assert ConfigRepository(path=path).load().carry_over_proposal is True
+
+
+def test_break_rule_defaults_and_roundtrips(tmp_path: Path) -> None:
+    from todoapp.domain.models import DEFAULT_BREAK_RULE, BreakRule
+
+    repository = ConfigRepository(path=tmp_path / "config.json")
+    assert repository.load().break_rule == DEFAULT_BREAK_RULE
+    rule = BreakRule(5.5, 9.0, 30, 90)
+    repository.save(AppConfig(break_rule=rule))
+    assert repository.load().break_rule == rule
+
+
+def test_load_falls_back_to_default_break_rule_for_invalid_values(tmp_path: Path) -> None:
+    from todoapp.domain.models import DEFAULT_BREAK_RULE
+
+    path = tmp_path / "config.json"
+    valid = {
+        "break_short_threshold_hours": 5,
+        "break_long_threshold_hours": 9,
+        "break_short_minutes": 30,
+        "break_long_minutes": 60,
+    }
+    cases: list[dict[str, object]] = [
+        {**valid, "break_short_threshold_hours": 10},  # 基準1 > 基準2
+        {**valid, "break_long_minutes": 20},  # 休みの大小が逆
+        {**valid, "break_short_minutes": 1.5},  # 分は整数
+        {**valid, "break_long_threshold_hours": True},
+        {**valid, "break_long_threshold_hours": 25},
+        {k: v for k, v in valid.items() if k != "break_short_minutes"},  # 欠け
+    ]
+    for raw in cases:
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        assert ConfigRepository(path=path).load().break_rule == DEFAULT_BREAK_RULE
