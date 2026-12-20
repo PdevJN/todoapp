@@ -278,3 +278,40 @@ def recent_months_stats(months: list[MonthRow]) -> RecentMonthsStats | None:
         max_month=max(months, key=clamped),
         min_month=min(months, key=clamped),
     )
+
+
+@dataclass(frozen=True)
+class BreakdownRow:
+    """週のアイテム別・カテゴリ別の1行。見積りの無い行は`estimate_seconds`・`gap_seconds`が`None`。"""
+
+    key: str
+    name: str
+    estimate_seconds: int | None
+    actual_seconds: float
+    gap_seconds: float | None  # 見積りがあった日だけの (実績 − 見積り) の和
+
+
+def build_breakdown(
+    names: Mapping[str, str],
+    estimates: Mapping[str, Mapping[date, int]],
+    actuals: Mapping[str, Mapping[date, float]],
+) -> list[BreakdownRow]:
+    """キーごとの日別の見積り・実績から行を作る(実績の大きい順。同値は名前順)。"""
+    rows: list[BreakdownRow] = []
+    for key in {*estimates, *actuals}:
+        key_estimates = estimates.get(key, {})
+        key_actuals = actuals.get(key, {})
+        rows.append(
+            BreakdownRow(
+                key=key,
+                name=names.get(key, key),
+                estimate_seconds=sum(key_estimates.values()) if key_estimates else None,
+                actual_seconds=sum(key_actuals.values()),
+                gap_seconds=(
+                    sum(key_actuals.get(day, 0.0) - seconds for day, seconds in key_estimates.items())
+                    if key_estimates
+                    else None
+                ),
+            )
+        )
+    return sorted(rows, key=lambda row: (-row.actual_seconds, row.name))

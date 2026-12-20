@@ -1765,3 +1765,41 @@ def test_set_item_anchor_date_saves_and_undoes() -> None:
     assert item.anchor_date == date(2026, 8, 20)
     service.undo()
     assert service.items[0].anchor_date == date(2026, 8, 1)
+
+
+def test_work_breakdown_by_item_and_category() -> None:
+    service, _, clock = _service()  # 2026-08-30(日曜) 09:00
+    category = service.add_category("開発")
+    a = service.add_item("設計", ScheduleType.DAILY, date(2026, 8, 30))
+    b = service.add_item("調査", ScheduleType.DAILY, date(2026, 8, 30))
+    service.set_item_category(a.id, category.id)
+    service.edit_item(a.id, today_estimate_hours=1.0)
+    for item, seconds in ((a, 1800), (b, 600)):
+        service.start(item.id)
+        clock.advance(seconds)
+        service.stop_running()
+
+    by_item = service.work_breakdown(date(2026, 8, 30), date(2026, 8, 30), "item")
+    by_category = service.work_breakdown(date(2026, 8, 30), date(2026, 8, 30), "category")
+
+    assert [(r.name, r.estimate_seconds, r.actual_seconds, r.gap_seconds) for r in by_item] == [
+        ("設計", 3600, 1800, -1800),
+        ("調査", None, 600, None),
+    ]
+    assert [(r.name, r.estimate_seconds, r.actual_seconds) for r in by_category] == [
+        ("開発", 3600, 1800),
+        ("未定", None, 600),
+    ]
+
+
+def test_work_breakdown_groups_manual_records_and_marks_deleted_items() -> None:
+    service, _, clock = _service()
+    item = service.add_item("設計", ScheduleType.DAILY, date(2026, 8, 30))
+    service.start(item.id)
+    clock.advance(300)
+    service.stop_running()
+    service.delete_item(item.id)
+
+    rows = service.work_breakdown(date(2026, 8, 30), date(2026, 8, 30), "item")
+
+    assert [r.name for r in rows] == ["設計(削除済み)"]

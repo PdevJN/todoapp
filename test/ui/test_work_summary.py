@@ -470,3 +470,19 @@ async def test_forecast_is_not_shown_in_month_mode_or_for_a_past_month(app_user:
 
     select_toggle(app_user, "月")
     assert not _marked(app_user, "work-forecast")
+
+
+async def test_week_breakdown_by_item_and_category(app_user: User, app_env: AppEnv) -> None:
+    start, _ = _this_week(first_weekday=6)
+    item = make_item("設計", ScheduleType.ONE_TIME)
+    app_env.seed(items=[item], records=[make_record(item, _at(start, 9), _at(start, 10))])
+
+    await _open_week(app_user)
+
+    [row] = _marked(app_user, "work-breakdown-row-0")
+    assert [_text(c) for c in row.default_slot.children][:3] == ["設計", "-", "01:00"]
+    [total] = _marked(app_user, "work-breakdown-total")
+    assert [_text(c) for c in total.default_slot.children][:3] == ["合計", "-", "01:00"]
+    select_toggle(app_user, "カテゴリ別")
+    [row] = _marked(app_user, "work-breakdown-row-0")
+    assert _text(row.default_slot.children[0]) == "未定"
