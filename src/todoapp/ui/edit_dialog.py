@@ -37,10 +37,10 @@ from todoapp.ui.formatting import (
     format_next_dates,
     format_suggestion,
     format_suggestion_tip,
-    estimate_to_hours_minutes,
     format_work_balance,
     hours_minutes_to_estimate,
 )
+from todoapp.ui.estimate_input import UNIT_HOURS, UNIT_LABELS, UNIT_MINUTES, EstimateInput
 from todoapp.ui.link_rows_editor import LinkRowsEditor
 
 # ui.selectのoption/selected-itemスロットでPRJコード・種別をバッジ表示するため、
@@ -56,7 +56,6 @@ _INTERVAL_UNITS = {ScheduleType.DAILY: "日おき", ScheduleType.WEEKLY: "週お
 
 def _category_label(name: str, prj_code: str = "", kind: str = "", color: str = "grey") -> str:
     return f"{name}{_CATEGORY_LABEL_SEP}{prj_code}{_CATEGORY_LABEL_SEP}{kind}{_CATEGORY_LABEL_SEP}{color}"
-
 
 
 def today_estimate_to_save(value: float, opened_value: float, opened_day: date, today: date) -> float | None:
@@ -76,7 +75,10 @@ class EditDialog(DialogMixin):
         refresh_all: Callable[[], None],
         get_standard_work_hours: Callable[[], float],
         open_group_create: Callable[[Callable[[Group], None]], None],
+        is_read_only_view: Callable[[], bool] = lambda: False,
     ) -> None:
+        self._is_read_only_view = is_read_only_view
+        self._hide_daily_estimate = False  # 今日以外の日の表示から開いたときは、毎回の見積りを出さない
         self._service = service
         self._open_group_create = open_group_create
         self._get_standard_work_hours = get_standard_work_hours
@@ -86,6 +88,8 @@ class EditDialog(DialogMixin):
         self._suggestion: EstimateSuggestion | None = None
         self._opened_today_estimate = 0.0  # フォームを開いた時点の本日の見積り(変えたときだけ保存する)
         self._opened_day = date.today()  # フォームを開いた日(0:00をまたいだかを判定する)
+        self._opened_daily_estimate = 0.0  # フォームを開いた時点の毎回の見積り
+        self._today_estimate_was_set = False  # フォームを開いた時点で今日の分が設定済みか
 
     def build(self) -> None:
         ui.add_css(DIVIDER_CSS)  # 区切りの見本(メインパネルと同じ見た目)
@@ -155,44 +159,49 @@ class EditDialog(DialogMixin):
             self._next_dates_label = ui.label("").classes("text-sm text-gray-600").mark("edit-next-dates")
             for changing in (self._nth_select, self._nth_weekday_select, self._anchor_input, self._end_date_input):
                 changing.on_value_change(self._update_next_dates)
-            self._estimate_row = ui.row().classes("w-full items-center no-wrap gap-2")
-            with self._estimate_row:
-                ui.label("見積り").classes("text-gray-600")
-                self._estimate_hours_input = ui.number(label="時間", min=0, step=1).classes("flex-grow")
-                self._estimate_minutes_input = ui.number(
-                    label="分", min=0, max=59, step=1, precision=0
-                ).classes("flex-grow")
-            self._daily_estimate_row = ui.row().classes("w-full items-center no-wrap gap-2").mark("edit-daily-row")
-            with self._daily_estimate_row:
-                ui.label("毎回の見積り").classes("text-gray-600").tooltip("対象日ごとに、本日の見積りへ自動で入れる")
-                self._daily_estimate_hours_input = (
-                    ui.number(label="時間", min=0, step=1).classes("flex-grow").mark("edit-daily-hours")
+            # 3種類の見積りは1つの枠にまとめる(区切りのときは枠ごと隠す)
+            self._estimate_group = ui.column().classes("w-full gap-1 border rounded p-2").mark("edit-estimate-group")
+            with self._estimate_group:
+                with ui.row().classes("w-full items-center justify-between no-wrap"):
+                    ui.label("見積り").classes("text-gray-600 font-bold")
+                    # 3つの入力欄の単位をまとめて切り替える(optionキーでも切り替わる)
+                    self._unit_toggle = (
+                        ui.toggle(UNIT_LABELS, value=UNIT_MINUTES, on_change=self._on_unit_change)
+                        .props("dense no-caps")
+                        .mark("edit-estimate-unit")
+                    )
+                    self._unit_toggle.tooltip("単位を切り替え(optionキーでも切り替え)")
+                with ui.row().classes("w-full items-center no-wrap gap-2"):
+                    ui.label("タスク全体の見積もり").classes("text-gray-600 w-40")
+                    self._estimate_input = EstimateInput(mark="edit-estimate-value")
+                with ui.row().classes("w-full items-center no-wrap gap-2"):
+                    ui.label("本日の見積り").classes("text-gray-600 w-40")
+                    self._today_estimate_input = EstimateInput(mark="edit-today-value")
+                self._suggestion_row = ui.row().classes("w-full items-center no-wrap gap-2")
+                with self._suggestion_row:
+                    self._suggestion_label = ui.label("").classes("text-sm text-gray-600").mark("edit-suggestion")
+                    with self._suggestion_label:
+                        self._suggestion_tooltip = ui.tooltip("").style("white-space: pre-line")
+                    ui.button("反映", on_click=self._apply_suggestion).props("flat dense").mark("edit-suggestion-apply")
+                self._work_balance_label = ui.label("").classes("text-sm").mark("edit-work-balance")
+                # 繰り返しで区切りでないときだけ出す。値があるときは開いて始める
+                self._daily_estimate_row = (
+                    ui.expansion("毎回の見積り")
+                    .props("dense")
+                    .classes("w-full")
+                    .mark("edit-daily-row")
                 )
-                self._daily_estimate_minutes_input = (
-                    ui.number(label="分", min=0, max=59, step=1, precision=0)
-                    .classes("flex-grow")
-                    .mark("edit-daily-minutes")
-                )
-            self._today_estimate_row = ui.row().classes("w-full items-center no-wrap gap-2")
-            with self._today_estimate_row:
-                ui.label("本日の見積り").classes("text-gray-600")
-                self._today_estimate_hours_input = (
-                    ui.number(label="時間", min=0, step=1).classes("flex-grow").mark("edit-today-hours")
-                )
-                self._today_estimate_minutes_input = (
-                    ui.number(label="分", min=0, max=59, step=1, precision=0)
-                    .classes("flex-grow")
-                    .mark("edit-today-minutes")
-                )
-            self._suggestion_row = ui.row().classes("w-full items-center no-wrap gap-2")
-            with self._suggestion_row:
-                self._suggestion_label = ui.label("").classes("text-sm text-gray-600").mark("edit-suggestion")
-                with self._suggestion_label:
-                    self._suggestion_tooltip = ui.tooltip("").style("white-space: pre-line")
-                ui.button("反映", on_click=self._apply_suggestion).props("flat dense").mark("edit-suggestion-apply")
-            self._work_balance_label = ui.label("").classes("text-sm").mark("edit-work-balance")
-            for today_input in (self._today_estimate_hours_input, self._today_estimate_minutes_input):
-                today_input.on_value_change(self._update_work_balance)
+                with self._daily_estimate_row:
+                    self._daily_estimate_input = EstimateInput(mark="edit-daily-value")
+                    # 今日の分が設定済みのまま毎回の見積りを変えたときだけ、反映が翌日からだと知らせる
+                    self._daily_note = (
+                        ui.label("今日の本日の見積りは設定済みのため、この変更は翌日から反映されます")
+                        .classes("text-xs text-gray-600")
+                        .mark("edit-daily-note")
+                    )
+                    self._daily_note.set_visibility(False)
+                    self._daily_estimate_input.element.on_value_change(self._update_daily_note)
+            self._today_estimate_input.element.on_value_change(self._update_work_balance)
             self._category_select = ui.select(
                 {None: _category_label("未定")}, label="カテゴリ", value=None
             ).classes("w-full")
@@ -248,6 +257,7 @@ class EditDialog(DialogMixin):
         if item is None:
             return
         self._item_id = item_id
+        self._hide_daily_estimate = self._is_read_only_view()
         # 推奨値はフォームを開いた時点の実績で決める(開いている間は再計算しない)
         self._suggestion = self._service.today_estimate_suggestion(item_id, date.today())
         if self._suggestion is not None:
@@ -257,20 +267,19 @@ class EditDialog(DialogMixin):
         self._schedule_select.value = item.schedule_type.value
         self._anchor_input.value = item.anchor_date.isoformat()
         self._end_date_input.value = item.end_date.isoformat() if item.end_date else ""
-        hours, minutes = estimate_to_hours_minutes(item.estimate_hours)
-        self._estimate_hours_input.value = hours
-        self._estimate_minutes_input.value = minutes
+        self._unit_toggle.value = UNIT_MINUTES  # 開くたびに分入力から始める
+        self._estimate_input.hours = item.estimate_hours
         # 限定見積りは設定した日だけ有効なので、他の日は未設定として表示する
         today_estimate = today_estimate_seconds(item, date.today())
-        today_hours, today_minutes = estimate_to_hours_minutes((today_estimate or 0) / 3600)
-        self._today_estimate_hours_input.value = today_hours
-        self._today_estimate_minutes_input.value = today_minutes
+        self._today_estimate_input.hours = (today_estimate or 0) / 3600
         # 本日の見積りは、開いた時点の値から変えたときだけ保存する(触らずに保存して「0で解除」扱いにしないため)
-        self._opened_today_estimate = hours_minutes_to_estimate(today_hours, today_minutes)
+        self._opened_today_estimate = self._today_estimate_input.hours
         self._opened_day = date.today()
-        daily_hours, daily_minutes = estimate_to_hours_minutes(item.daily_estimate_hours)
-        self._daily_estimate_hours_input.value = daily_hours
-        self._daily_estimate_minutes_input.value = daily_minutes
+        self._today_estimate_was_set = item.today_estimate_date == date.today()
+        self._opened_daily_estimate = item.daily_estimate_hours
+        self._daily_estimate_input.hours = item.daily_estimate_hours
+        self._update_daily_note()
+        self._daily_estimate_row.value = item.daily_estimate_hours > 0
         category_options: dict[str | None, str] = {None: _category_label("未定")}
         category_options.update(
             {c.id: _category_label(c.name, c.prj_code, c.kind, c.color) for c in self._service.selectable_categories(keep_id=item.category_id)}
@@ -311,10 +320,7 @@ class EditDialog(DialogMixin):
         """標準労働時間から、本日の見積り合計(編集中の入力値を含む)を引いた残りを表示する。"""
         if self._item_id is None:
             return
-        editing = hours_minutes_to_estimate(
-            float(self._today_estimate_hours_input.value or 0),
-            float(self._today_estimate_minutes_input.value or 0),
-        )
+        editing = self._today_estimate_input.hours
         others = self._service.today_estimate_total_seconds(date.today(), exclude_item_id=self._item_id)
         standard_hours = self._get_standard_work_hours()
         text, over = format_work_balance(standard_hours, others + editing * 3600)
@@ -324,19 +330,35 @@ class EditDialog(DialogMixin):
         else:
             self._work_balance_label.classes(add="text-gray-600", remove="text-negative")
 
+    def _update_daily_note(self) -> None:
+        changed = self._daily_estimate_input.hours != hours_minutes_to_estimate(0, round(self._opened_daily_estimate * 60))
+        self._daily_note.set_visibility(self._today_estimate_was_set and changed)
+
+    def _on_unit_change(self) -> None:
+        """単位(分・時間)を、3つの見積り欄でまとめて切り替える。"""
+        unit = str(self._unit_toggle.value)
+        for estimate_input in (self._estimate_input, self._today_estimate_input, self._daily_estimate_input):
+            estimate_input.set_unit(unit)
+
+    def toggle_estimate_unit(self) -> None:
+        """単位を分⇔時間で切り替える(optionキー)。"""
+        self._unit_toggle.value = UNIT_HOURS if self._unit_toggle.value == UNIT_MINUTES else UNIT_MINUTES
+
     def _update_divider_visibility(self) -> None:
         divider = bool(self._divider_switch.value)
         self._divider_color_input.set_visibility(divider)
         self._divider_preview.set_visibility(divider)
-        for element in (self._estimate_row, self._today_estimate_row, self._work_balance_label, self._difficulty_select):
+        for element in (self._estimate_group, self._difficulty_select):
             element.set_visibility(not divider)
         self._update_suggestion_visibility()
         self._update_daily_estimate_visibility()
 
     def _update_daily_estimate_visibility(self) -> None:
-        """毎回の見積りは、繰り返しで区切りでないときだけ出す。"""
+        """毎回の見積りは、繰り返しで区切りでなく、今日以外の日の表示から開いたのでないときだけ出す(値は保つ)。"""
         repeating = ScheduleType(self._schedule_select.value) in REPEATING_SCHEDULES
-        self._daily_estimate_row.set_visibility(repeating and not self._divider_switch.value)
+        self._daily_estimate_row.set_visibility(
+            repeating and not self._divider_switch.value and not self._hide_daily_estimate
+        )
 
     def _update_divider_preview(self) -> None:
         """見本の行を入力中の名前・色にする。色コードとして正しくない(打ちかけ)間は、直前の正しい色のまま。"""
@@ -359,9 +381,7 @@ class EditDialog(DialogMixin):
         """推奨値を本日の見積りの時間・分へ入れる(保存はしない。残り時間のラベルは入力欄の変更で再計算される)。"""
         if self._suggestion is None:
             return
-        hours, minutes = estimate_to_hours_minutes(self._suggestion.seconds / 3600)
-        self._today_estimate_hours_input.value = hours
-        self._today_estimate_minutes_input.value = minutes
+        self._today_estimate_input.hours = self._suggestion.seconds / 3600
 
     def _interval_value(self) -> int:
         return int(self._interval_input.value or 1)
@@ -482,15 +502,9 @@ class EditDialog(DialogMixin):
             return
         difficulty_value = self._difficulty_select.value
         difficulty = Difficulty(difficulty_value) if difficulty_value and not divider else None
-        today_estimate = hours_minutes_to_estimate(
-            float(self._today_estimate_hours_input.value or 0),
-            float(self._today_estimate_minutes_input.value or 0),
-        )
+        today_estimate = self._today_estimate_input.hours
         daily_estimate = (
-            hours_minutes_to_estimate(
-                float(self._daily_estimate_hours_input.value or 0),
-                float(self._daily_estimate_minutes_input.value or 0),
-            )
+            self._daily_estimate_input.hours
             if schedule_type in REPEATING_SCHEDULES and not divider
             else 0.0
         )
@@ -501,9 +515,7 @@ class EditDialog(DialogMixin):
                 name=name,
                 schedule_type=schedule_type,
                 anchor_date=anchor_date,
-                estimate_hours=hours_minutes_to_estimate(
-                    float(self._estimate_hours_input.value or 0), float(self._estimate_minutes_input.value or 0)
-                ),
+                estimate_hours=self._estimate_input.hours,
                 today_estimate_hours=today_estimate_to_save(
                     today_estimate, self._opened_today_estimate, self._opened_day, date.today()
                 ),

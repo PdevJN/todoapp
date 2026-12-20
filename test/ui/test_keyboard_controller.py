@@ -31,6 +31,7 @@ _PREDICATES = {
     "is_log_open",
     "is_summary_date_active",
     "is_work_week_active",
+    "is_edit_form_active",
     "is_category_list_open",
     "is_group_list_open",
     "is_main_select_all_active",
@@ -761,3 +762,20 @@ def test_alt_ignores_key_repeat_and_keyup_and_other_modifiers(h: Harness) -> Non
     h.press("Alt", alt=True, shift=True)
 
     assert not h.called("toggle_work_off_days")
+
+
+def test_alt_toggles_the_estimate_unit_while_the_edit_form_is_open(h: Harness) -> None:
+    h.set_true("is_edit_form_active")
+    h.press("Alt", alt=True)
+
+    h.cb["toggle_estimate_unit"].assert_called_once_with()
+    assert not h.called("toggle_work_off_days")
+
+
+def test_alt_does_not_toggle_the_estimate_unit_with_other_modifiers_or_when_closed(h: Harness) -> None:
+    h.press("Alt", alt=True)
+    h.set_true("is_edit_form_active")
+    h.press("Alt", alt=True, shift=True)
+    h.press("Alt", alt=True, repeat=True)
+
+    assert not h.called("toggle_estimate_unit")
