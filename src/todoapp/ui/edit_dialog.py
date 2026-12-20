@@ -172,7 +172,7 @@ class EditDialog(DialogMixin):
                     )
                     self._unit_toggle.tooltip("単位を切り替え(optionキーでも切り替え)")
                 with ui.row().classes("w-full items-center no-wrap gap-2"):
-                    ui.label("タスク全体の見積もり").classes("text-gray-600 w-40")
+                    ui.label("タスク全体の見積り").classes("text-gray-600 w-40")
                     self._estimate_input = EstimateInput(mark="edit-estimate-value")
                 with ui.row().classes("w-full items-center no-wrap gap-2"):
                     ui.label("本日の見積り").classes("text-gray-600 w-40")
