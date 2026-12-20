@@ -57,8 +57,7 @@ async def test_apply_fills_hours_and_minutes(app_user: User, app_env: AppEnv) ->
 
     app_user.find(marker="edit-suggestion-apply").click()
 
-    assert _value(app_user, "edit-today-hours") == 1
-    assert _value(app_user, "edit-today-minutes") == 30
+    assert _value(app_user, "edit-today-value") == 90  # 既定は分入力
     assert _text(app_user, "edit-work-balance") != balance_before  # 残り時間のラベルも再計算される
 
 

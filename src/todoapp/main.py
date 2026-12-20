@@ -381,6 +381,7 @@ def build_app_ui(
         refresh_all=refresh_all,
         get_standard_work_hours=lambda: config.standard_work_hours,
         open_group_create=group_create_dialog.open,
+        is_read_only_view=lambda: state.is_read_only_view,
     )
     carry_over_proposal_dialog = CarryOverProposalDialog(service, refresh_all=refresh_all)
 
@@ -556,6 +557,8 @@ def build_app_ui(
         is_summary_date_active=lambda: category_summary_dialog.accepts_date_keys() and not workday_dialog.is_open(),
         is_work_week_active=lambda: category_summary_dialog.accepts_off_days_key() and not workday_dialog.is_open(),
         toggle_work_off_days=category_summary_dialog.toggle_work_off_days,
+        is_edit_form_active=edit_dialog.is_open,
+        toggle_estimate_unit=edit_dialog.toggle_estimate_unit,
         shift_summary_date=category_summary_dialog.shift_view_date,
         step_summary_workday=category_summary_dialog.step_view_workday,
         toggle_done_selected_items=toggle_done_selected_items,
